@@ -45,7 +45,7 @@ public static class FileTools
             var parent = Path.GetDirectoryName(target);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
-            File.WriteAllText(target, content, Encoding.UTF8);
+            File.WriteAllText(target, content, new System.Text.UTF8Encoding(false));
             return $"Wrote {content.Length} chars to {target}";
         }
 
@@ -68,7 +68,7 @@ public static class FileTools
             var updated = replaceAll
                 ? text.Replace(oldText, newText)
                 : ReplaceFirst(text, oldText, newText);
-            File.WriteAllText(target, updated);
+            File.WriteAllText(target, updated, new System.Text.UTF8Encoding(false));
             return $"Edited {target} ({(replaceAll ? count : 1)} replacement(s))";
         }
 

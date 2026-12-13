@@ -24,6 +24,8 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Web** - DuckDuckGo search and readable web-page fetching.
 - **Browser automation** - open pages, click, type, wait, take screenshots, using your
   installed Chrome/Edge/Chromium through the DevTools protocol (no browser download).
+- **Desktop app** - `codeloop --desktop` opens a modern local UI in its own app window:
+  streaming tool activity, self-review cards, approval dialogs, permissions and audit panels.
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
@@ -38,7 +40,7 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 
 - [Ollama](https://ollama.com) - `codeloop setup` installs it if missing
 - A model, for example `qwen2.5-coder:7b` - setup pulls the best one for your hardware
-- Chrome, Edge, Brave or Chromium for browser automation (optional)
+- Chrome, Edge, Brave or Chromium for the desktop app window and browser automation
 - .NET 10 SDK only if you build from source
 
 ## Install
@@ -75,7 +77,8 @@ dotnet run --project src/CodeLoop/CodeLoop.csproj -- setup
 
 ```bash
 codeloop setup      # SSH + Ollama + best model for this machine
-codeloop            # interactive session
+codeloop --desktop  # modern desktop window
+codeloop            # terminal session
 codeloop "create a C# script that renames every .jpg to .png and run it"
 ```
 
@@ -93,6 +96,7 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 | Command | What it does |
 |---|---|
 | `codeloop` | Interactive chat/agent session |
+| `codeloop --desktop` | Open the desktop app (local window UI) |
 | `codeloop "<task>"` | Run one task and exit |
 | `codeloop setup` | Set up SSH, install/start Ollama, pull the best model, save config |
 | `codeloop doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
@@ -104,6 +108,24 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
 `/clear`, `/exit`.
+
+Desktop options: `--desktop-port <n>` picks the local port, `--no-browser` starts the UI
+server without opening a window, and `--headful` shows the browser used by browser tools.
+
+## Desktop app
+
+`codeloop --desktop` starts a local server on `127.0.0.1` and opens the UI in a chromeless app
+window using your installed Chromium-based browser (falling back to the default browser). It
+gives you:
+
+- a chat view with live tool calls, observations and self-review rounds,
+- approval dialogs before dangerous actions,
+- permission and audit-log panels,
+- a quit button that stops the local server, plus `--desktop-port` / `--no-browser` for
+  scripted or remote use.
+
+The UI is served by ASP.NET Core (part of the .NET shared framework) and talks to the same
+agent engine as the terminal app.
 
 ## Tools the agent can use
 
@@ -244,9 +266,15 @@ src/CodeLoop/
   SshSetup.cs     # automatic SSH key/config/agent setup
   Bootstrap.cs    # Ollama install/start/pull + setup flow
   Cli.cs          # commands, REPL, doctor
+  DesktopHost.cs  # local desktop UI server + streaming API
+  wwwroot/        # desktop UI (HTML/CSS/JS, served locally)
   SearchTools.cs  # regex code search
   Tools/          # shell, files, ssh, web, browser, serial
 ```
+
+CodeLoop has no NuGet package dependencies: SSH uses the system OpenSSH client, browser
+automation speaks the Chrome DevTools protocol, and the desktop UI is hosted with the
+ASP.NET Core framework included in .NET.
 
 ## Releases
 

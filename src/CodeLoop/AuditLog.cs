@@ -51,8 +51,9 @@ public sealed class AuditLog
         }
     }
 
-    public IReadOnlyList<AuditEntry> Tail(int count)
-    {
+    public int Count() => File.Exists(Path) ? File.ReadLines(Path).Count() : 0;
+
+    public IReadOnlyList<AuditEntry> Tail(int count)    {
         if (!File.Exists(Path))
             return Array.Empty<AuditEntry>();
         var entries = new List<AuditEntry>();

@@ -9,6 +9,7 @@ CodeLoop - a self-reviewing local AI coding agent powered by Ollama.
 
 Usage:
   codeloop                         interactive session
+  codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
   codeloop doctor                  show hardware, model recommendation and dependency status
@@ -26,6 +27,9 @@ Options:
   --max-review-rounds <n>          maximum self-review passes before replying
   --workdir <path>                 working directory for file and shell tools
   --headful                        show the automation browser window
+  --desktop                        open the graphical desktop app
+  --no-browser                     with --desktop, do not open the app window automatically
+  --desktop-port <n>               port for the desktop app (default: random)
   --version                        print the version
   -h, --help                       show this help
 
@@ -67,6 +71,9 @@ Interactive commands:
         var taskParts = new List<string>();
         var workdirOption = ".";
         var assumeYes = false;
+        var desktop = false;
+        var noBrowser = false;
+        var desktopPort = 0;
 
         for (var i = 0; i < argv.Count; i++)
         {
@@ -105,6 +112,17 @@ Interactive commands:
                     break;
                 case "--headful":
                     config.BrowserHeadless = false;
+                    break;
+                case "--desktop":
+                    desktop = true;
+                    break;
+                case "--no-browser":
+                    noBrowser = true;
+                    break;
+                case "--desktop-port":
+                    if (i + 1 >= argv.Count || !int.TryParse(argv[++i], out var parsedPort))
+                        return Usage("--desktop-port needs a number");
+                    desktopPort = Math.Clamp(parsedPort, 0, 65535);
                     break;
                 case "--version":
                     Console.WriteLine($"codeloop {Version()}");
@@ -204,6 +222,9 @@ Interactive commands:
                 }
         }
 
+        if (desktop)
+            return DesktopHost.Run(config, workdir, assumeYes, openBrowser: !noBrowser, port: desktopPort);
+
         var task = string.Join(" ", taskParts).Trim();
         var interactive = task.Length == 0;
         if (!EnsureReady(config, ui, interactive, assumeYes))
@@ -220,7 +241,7 @@ Interactive commands:
             config.AutoApprove,
             policy: policy,
             audit: audit,
-            projectInstructions: LoadProjectInstructions(workdir));
+            projectInstructions: ProjectInstructions.Load(workdir));
 
         if (!interactive)
         {
@@ -482,17 +503,6 @@ Interactive commands:
         ui.Info($"Found browser: {browser}");
         ui.Info("No download is needed - CodeLoop drives this browser through the DevTools protocol.");
         return 0;
-    }
-
-    private static string? LoadProjectInstructions(string workdir)
-    {
-        foreach (var name in new[] { "CODELOOP.md", "AGENTS.md" })
-        {
-            var path = Path.Combine(workdir, name);
-            if (File.Exists(path))
-                return File.ReadAllText(path);
-        }
-        return null;
     }
 
     private static string NormalizeUrl(string value)
