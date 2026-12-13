@@ -78,6 +78,7 @@ public static class DesktopHost
         });
 
         app.MapGet("/api/status", () => Results.Json(BuildStatus(session)));
+        app.MapGet("/api/ssh", () => Results.Json(new { status = SshSetup.StatusReport() }));
         app.MapGet("/api/permissions", () =>
         {
             var permissions = PermissionsStore.Load();

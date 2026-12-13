@@ -5,12 +5,21 @@ namespace CodeLoop;
 public static class SshSetup
 {
     /// <summary>
-    /// Prepare SSH for the user: create ~/.ssh, generate a key if needed, write a starter
-    /// config, load the key into ssh-agent, copy the public key, and optionally install
-    /// it on a remote host.
+    /// Prepare SSH for the user: verify the OpenSSH client, create ~/.ssh, generate a key
+    /// if needed, write a starter config, load the key into ssh-agent, and check/enable the
+    /// SSH server. Optionally installs the public key on a remote host.
     /// </summary>
-    public static bool Run(Ui ui, string? remoteHost = null)
+    public static bool Run(Ui ui, string? remoteHost = null, bool enableServer = false)
     {
+        ui.Panel("SSH setup", "Checking the SSH client, keys, config, agent and server.");
+        var ok = true;
+
+        if (!EnsureClient(ui))
+        {
+            ui.Error("OpenSSH client is required. Install it and run this again.");
+            return false;
+        }
+
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var sshDir = Path.Combine(home, ".ssh");
         try
@@ -26,25 +35,98 @@ public static class SshSetup
 
         var key = FindOrCreateKey(ui, sshDir);
         if (key is null)
-            return false;
-
-        EnsureConfig(ui, sshDir);
-        TryAddToAgent(ui, key);
-
-        var publicKey = key + ".pub";
-        if (File.Exists(publicKey))
         {
-            var text = File.ReadAllText(publicKey).Trim();
-            ui.Info($"Public key ({publicKey}):");
-            ui.Info(text);
-            CopyToClipboard(text, ui);
+            ok = false;
+        }
+        else
+        {
+            EnsureConfig(ui, sshDir);
+            AddToAgent(ui, key);
+            var publicKey = key + ".pub";
+            if (File.Exists(publicKey))
+            {
+                var text = File.ReadAllText(publicKey).Trim();
+                ui.Info($"Public key ({publicKey}):");
+                ui.Info(text);
+                CopyToClipboard(text, ui);
+            }
+            if (!string.IsNullOrWhiteSpace(remoteHost))
+                InstallOnRemote(ui, remoteHost, publicKey);
         }
 
-        if (!string.IsNullOrWhiteSpace(remoteHost))
-            InstallOnRemote(ui, remoteHost, publicKey);
+        if (!CheckServer(ui, enableServer))
+            ok = false;
 
-        ui.Info("SSH is ready. Test it with: ssh <user@host>");
-        return true;
+        var report = StatusReport();
+        ui.Panel("SSH status", report);
+        if (ok)
+            ui.Success("SSH setup complete.");
+        else
+            ui.Warn("SSH setup finished with warnings above.");
+        return ok;
+    }
+
+    /// <summary>Read-only SSH status used by `codeloop doctor`.</summary>
+    public static string StatusReport()
+    {
+        var lines = new List<string>();
+        var ssh = Exec.FindOnPath("ssh");
+        lines.Add($"client:  {(ssh is null ? "NOT FOUND" : ssh)}");
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var sshDir = Path.Combine(home, ".ssh");
+        var key = new[] { "id_ed25519", "id_ecdsa", "id_rsa" }
+            .Select(name => Path.Combine(sshDir, name))
+            .FirstOrDefault(File.Exists);
+        lines.Add($"key:     {key ?? "missing (run `codeloop ssh-setup`)"}");
+        var config = Path.Combine(sshDir, "config");
+        lines.Add($"config:  {(File.Exists(config) ? config : "missing (optional)")}");
+        lines.Add($"agent:   {(AgentActive(out var agentDetail) ? "active" : "inactive")} ({agentDetail})");
+        lines.Add($"server:  {ServerSummary()}");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static bool EnsureClient(Ui ui)
+    {
+        var ssh = Exec.FindOnPath("ssh");
+        var keygen = Exec.FindOnPath("ssh-keygen");
+        if (ssh is not null && keygen is not null)
+        {
+            var version = Exec.Capture(ssh, new[] { "-V" });
+            var text = (version.Stderr + version.Stdout).Trim();
+            ui.Success($"SSH client: {(text.Length > 0 ? text : ssh)}");
+            return true;
+        }
+
+        ui.Warn("The OpenSSH client is not installed.");
+        bool installed;
+        if (OperatingSystem.IsWindows())
+        {
+            if (!ui.Confirm("Install the Windows OpenSSH client? (admin required)"))
+                return false;
+            installed = ElevatedPowerShell(
+                ui,
+                "Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0");
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            ui.Info("Run: xcode-select --install");
+            return false;
+        }
+        else if (Exec.FindOnPath("apt-get") is not null)
+        {
+            if (!ui.Confirm("Install the OpenSSH client with apt? (sudo required)"))
+                return false;
+            installed = Exec.Interactive("sudo", new[] { "apt-get", "install", "-y", "openssh-client" }) == 0;
+        }
+        else
+        {
+            ui.Info("Install the OpenSSH client with your package manager.");
+            return false;
+        }
+
+        if (!installed)
+            return false;
+        return Exec.FindOnPath("ssh") is not null && Exec.FindOnPath("ssh-keygen") is not null;
     }
 
     private static string? FindOrCreateKey(Ui ui, string sshDir)
@@ -54,7 +136,7 @@ public static class SshSetup
             var path = Path.Combine(sshDir, name);
             if (File.Exists(path))
             {
-                ui.Info($"Using existing SSH key: {path}");
+                ui.Success($"SSH key: {path}");
                 return path;
             }
         }
@@ -62,7 +144,7 @@ public static class SshSetup
         var keygen = Exec.FindOnPath("ssh-keygen");
         if (keygen is null)
         {
-            ui.Warn("ssh-keygen was not found. Install the OpenSSH client, then run setup again.");
+            ui.Warn("ssh-keygen was not found, so no key could be generated.");
             return null;
         }
 
@@ -82,7 +164,7 @@ public static class SshSetup
         }
 
         SetMode(keyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        ui.Info($"Created a new SSH key: {keyPath}");
+        ui.Success($"Created a new SSH key: {keyPath}");
         return keyPath;
     }
 
@@ -91,7 +173,7 @@ public static class SshSetup
         var config = Path.Combine(sshDir, "config");
         if (File.Exists(config))
         {
-            ui.Info($"SSH config already exists: {config}");
+            ui.Info($"SSH config: {config}");
             return;
         }
 
@@ -102,33 +184,189 @@ public static class SshSetup
         lines.Add("    ServerAliveCountMax 3");
         File.WriteAllText(config, string.Join(Environment.NewLine, lines) + Environment.NewLine);
         SetMode(config, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        ui.Info($"Created SSH config: {config}");
+        ui.Success($"Created SSH config: {config}");
     }
 
-    private static void TryAddToAgent(Ui ui, string key)
+    private static void AddToAgent(Ui ui, string key)
     {
-        if (OperatingSystem.IsWindows())
-            RunPowerShell(ui, "Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent");
-
         var sshAdd = Exec.FindOnPath("ssh-add");
         if (sshAdd is null)
         {
-            ui.Warn("ssh-add was not found; SSH will still use your key file directly.");
+            ui.Warn("ssh-add was not found; SSH still uses the key file directly.");
             return;
         }
 
-        if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")))
+        if (!AgentActive(out var detail))
         {
-            ui.Warn("ssh-agent is not running in this terminal.");
-            ui.Info($"To load the key for this shell: eval \"$(ssh-agent -s)\" && ssh-add \"{key}\"");
-            return;
+            ui.Warn($"ssh-agent is not active ({detail}).");
+            if (OperatingSystem.IsWindows())
+                RunPowerShell(ui, "Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent");
+            else
+                ui.Info($"To enable it: eval \"$(ssh-agent -s)\" && ssh-add \"{key}\"");
+            if (!AgentActive(out _))
+                return;
         }
 
-        var code = Exec.Interactive(sshAdd, new[] { key });
+        var args = new List<string>();
+        if (OperatingSystem.IsMacOS())
+            args.Add("--apple-use-keychain");
+        args.Add(key);
+        var code = Exec.Interactive(sshAdd, args);
         if (code == 0)
-            ui.Info("SSH key loaded into ssh-agent.");
+            ui.Success("SSH key loaded into ssh-agent.");
         else
-            ui.Warn("Could not add the key to ssh-agent; SSH will still use the key file directly.");
+            ui.Warn("Could not add the key to ssh-agent; SSH still uses the key file directly.");
+    }
+
+    private static bool AgentActive(out string detail)
+    {
+        var sshAdd = Exec.FindOnPath("ssh-add");
+        if (sshAdd is null)
+        {
+            detail = "ssh-add not found";
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var status = Exec.Capture("powershell", new[]
+            {
+                "-NoProfile", "-Command",
+                "(Get-Service ssh-agent -ErrorAction SilentlyContinue).Status",
+            });
+            detail = $"ssh-agent service: {(status.Stdout.Trim() is { Length: > 0 } value ? value : "not installed")}";
+            return status.Stdout.Trim().Equals("Running", StringComparison.OrdinalIgnoreCase);
+        }
+
+        var socket = Environment.GetEnvironmentVariable("SSH_AUTH_SOCK");
+        if (string.IsNullOrEmpty(socket))
+        {
+            detail = "SSH_AUTH_SOCK is not set";
+            return false;
+        }
+
+        var list = Exec.Capture(sshAdd, new[] { "-l" });
+        detail = list.Code switch
+        {
+            0 => "running with keys",
+            1 => "running, no keys loaded",
+            _ => "not reachable",
+        };
+        return list.Code is 0 or 1;
+    }
+
+    private static bool CheckServer(Ui ui, bool enable)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var status = Exec.Capture("powershell", new[]
+            {
+                "-NoProfile", "-Command",
+                "$s = Get-Service sshd -ErrorAction SilentlyContinue; if ($s) { \"$($s.Status)|$($s.StartType)\" } else { 'missing' }",
+            });
+            var text = status.Stdout.Trim();
+            if (text.StartsWith("Running", StringComparison.OrdinalIgnoreCase))
+            {
+                ui.Success("SSH server (sshd): running");
+                return true;
+            }
+            ui.Warn($"SSH server (sshd): {(text.Length > 0 ? text : "not installed")}");
+            if (!enable && !ui.Confirm("Enable and start the Windows OpenSSH server? (admin required)"))
+                return false;
+            var script =
+                "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; " +
+                "Set-Service sshd -StartupType Automatic; Start-Service sshd; " +
+                "if (-not (Get-NetFirewallRule -Name sshd -ErrorAction SilentlyContinue)) { " +
+                "New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server' -Enabled True " +
+                "-Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 }";
+            return ElevatedPowerShell(ui, script);
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            ui.Info("SSH server (Remote Login) status requires sudo to query.");
+            if (!enable && !ui.Confirm("Enable Remote Login (SSH server) on this Mac? (sudo required)"))
+                return false;
+            var macCode = Exec.Interactive("sudo", new[] { "systemsetup", "-setremotelogin", "on" });
+            if (macCode == 0)
+                ui.Success("SSH server (Remote Login): enabled");
+            else
+                ui.Warn("Could not enable Remote Login.");
+            return macCode == 0;
+        }
+
+        var service = DetectLinuxSshService();
+        if (service is null)
+        {
+            ui.Warn("SSH server (openssh-server) is not installed.");
+            if (Exec.FindOnPath("apt-get") is not null &&
+                (enable || ui.Confirm("Install openssh-server now? (sudo required)")))
+            {
+                var install = Exec.Interactive("sudo", new[] { "apt-get", "install", "-y", "openssh-server" });
+                if (install != 0)
+                    return false;
+                service = DetectLinuxSshService();
+            }
+            if (service is null)
+                return false;
+        }
+
+        var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
+        var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
+        if (active == "active" && enabled == "enabled")
+        {
+            ui.Success($"SSH server ({service}): active and enabled");
+            return true;
+        }
+
+        ui.Warn($"SSH server ({service}): {active}, {enabled}");
+        if (!enable && !ui.Confirm("Enable and start the SSH server now? (sudo required)"))
+            return false;
+
+        var sudoArgs = new List<string>();
+        if (Console.IsInputRedirected)
+            sudoArgs.Add("-n");
+        sudoArgs.AddRange(new[] { "systemctl", "enable", "--now", service });
+        var sudoCode = Exec.Interactive("sudo", sudoArgs);
+        if (sudoCode != 0)
+        {
+            ui.Warn("Could not enable the SSH server (sudo may need a password in a terminal).");
+            return false;
+        }
+        ui.Success($"SSH server ({service}): enabled and started");
+        return true;
+    }
+
+    private static string ServerSummary()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var status = Exec.Capture("powershell", new[]
+            {
+                "-NoProfile", "-Command",
+                "$s = Get-Service sshd -ErrorAction SilentlyContinue; if ($s) { \"$($s.Status)\" } else { 'not installed' }",
+            });
+            return status.Stdout.Trim() is { Length: > 0 } text ? text : "unknown";
+        }
+        if (OperatingSystem.IsMacOS())
+            return "unknown (requires sudo: systemsetup -getremotelogin)";
+        var service = DetectLinuxSshService();
+        if (service is null)
+            return "not installed";
+        var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
+        var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
+        return $"{service}: {active}, {enabled}";
+    }
+
+    private static string? DetectLinuxSshService()
+    {
+        foreach (var name in new[] { "ssh", "sshd" })
+        {
+            var result = Exec.Capture("systemctl", new[] { "list-unit-files", name + ".service" });
+            if (result.Stdout.Contains(name + ".service", StringComparison.OrdinalIgnoreCase))
+                return name;
+        }
+        return null;
     }
 
     private static void InstallOnRemote(Ui ui, string host, string publicKey)
@@ -142,7 +380,7 @@ public static class SshSetup
             ui.Info($"Installing your public key on {host} (you may be asked for a password)...");
             var code = Exec.Interactive(sshCopyId, new[] { "-i", publicKey, host });
             if (code == 0)
-                ui.Info($"Key installed on {host}. You can now use: ssh {host}");
+                ui.Success($"Key installed on {host}. You can now use: ssh {host}");
             else
                 ui.Warn("ssh-copy-id failed; copy the key manually.");
             return;
@@ -192,6 +430,29 @@ public static class SshSetup
         process.StandardInput.Write(stdin);
         process.StandardInput.Close();
         process.WaitForExit(5000);
+    }
+
+    private static bool ElevatedPowerShell(Ui ui, string script)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("powershell")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                Arguments = "-NoProfile -Command \"" + script.Replace("\"", "\\\"") + "\"",
+            };
+            using var process = Process.Start(psi);
+            if (process is null)
+                return false;
+            process.WaitForExit();
+            return process.ExitCode == 0;
+        }
+        catch (Exception ex)
+        {
+            ui.Warn($"Elevation failed or was cancelled: {ex.Message}");
+            return false;
+        }
     }
 
     private static void RunPowerShell(Ui ui, string command)

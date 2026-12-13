@@ -144,12 +144,18 @@ agent engine as the terminal app.
 
 `codeloop setup` (and `codeloop ssh-setup`) will:
 
-1. create `~/.ssh` with the right permissions,
-2. generate `~/.ssh/id_ed25519` with `ssh-keygen` if no key exists,
-3. create a starter `~/.ssh/config` if you do not have one,
-4. start/use ssh-agent and add the key when the platform allows it,
-5. print and copy your public key,
-6. with `codeloop ssh-setup user@host`, install the key on that host using `ssh-copy-id`.
+1. verify the OpenSSH client is installed (and offer to install it if not),
+2. create `~/.ssh` with the right permissions,
+3. generate `~/.ssh/id_ed25519` with `ssh-keygen` if no key exists,
+4. create a starter `~/.ssh/config` if you do not have one,
+5. check ssh-agent, add the key when it is active, and tell you how to start it otherwise,
+6. check whether the SSH server (`sshd`/Remote Login/Windows OpenSSH Server) is installed,
+   active and enabled - and offer to enable and start it (sudo/admin required; `--yes`
+   answers the prompt for you),
+7. print and copy your public key,
+8. with `codeloop ssh-setup user@host`, install the key on that host using `ssh-copy-id`.
+
+`codeloop doctor` shows the same SSH status without changing anything.
 
 CodeLoop reads your normal `~/.ssh/config` for host aliases:
 

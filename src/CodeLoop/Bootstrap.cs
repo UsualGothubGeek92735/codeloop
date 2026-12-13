@@ -203,8 +203,8 @@ public static class Bootstrap
         var hw = HardwareDetector.Detect();
         ui.Panel("Hardware", HardwareDetector.Describe(hw));
 
-        ui.Panel("SSH", "Preparing your SSH client: keys, config and agent.");
-        SshSetup.Run(ui, sshHost);
+        ui.Panel("SSH", "Preparing your SSH client: keys, config, agent and server.");
+        SshSetup.Run(ui, sshHost, enableServer: assumeYes);
 
         if (!OllamaInstalled)
         {

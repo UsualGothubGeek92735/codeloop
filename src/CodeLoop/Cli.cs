@@ -16,7 +16,7 @@ Usage:
   codeloop models                  list installed Ollama models
   codeloop permissions [profile]   show permissions or apply a profile (readonly, safe, standard, full)
   codeloop audit [count]           show recent tool calls from the audit log
-  codeloop ssh-setup [user@host]    set up SSH keys/config/agent and optionally install the key on a host
+  codeloop ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
   codeloop browser-install         check for a browser used by browser automation
 
 Options:
@@ -199,7 +199,7 @@ Interactive commands:
                 Bootstrap.Setup(config, ui, assumeYes);
                 return 0;
             case "ssh-setup":
-                SshSetup.Run(ui, taskParts.FirstOrDefault());
+                SshSetup.Run(ui, taskParts.FirstOrDefault(), enableServer: assumeYes);
                 return 0;
             case "browser-install":
                 return BrowserCheck(ui);
@@ -473,14 +473,7 @@ Interactive commands:
         else
             ui.Info("Configured model fits this hardware.");
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var sshDir = Path.Combine(home, ".ssh");
-        var key = new[] { "id_ed25519", "id_ecdsa", "id_rsa" }
-            .Select(name => Path.Combine(sshDir, name))
-            .FirstOrDefault(File.Exists);
-        ui.Info($"SSH key: {key ?? "not found - run `codeloop ssh-setup`"}");
-        var sshConfig = Path.Combine(sshDir, "config");
-        ui.Info($"SSH config: {(File.Exists(sshConfig) ? sshConfig : "not found (optional)")}");
+        ui.Panel("SSH", SshSetup.StatusReport());
         ui.Info($"Browser: {BrowserSession.FindBrowser() ?? "not found - install Chrome, Edge or Chromium"}");
         var permissions = PermissionsStore.Load();
         ui.Info($"Permissions: {permissions.Profile} profile ({PermissionsStore.Path})");

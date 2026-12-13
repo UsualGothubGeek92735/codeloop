@@ -390,6 +390,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         Audit log
       </button>
+      <button class="ghost" id="show-ssh">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg>
+        SSH status
+      </button>
     </nav>
 
     <div class="spacer"></div>
@@ -469,6 +473,7 @@ function bind() {
   $('new-chat').onclick = newChat;
   $('show-perms').onclick = showPermissions;
   $('show-audit').onclick = showAudit;
+  $('show-ssh').onclick = showSsh;
   $('quit').onclick = quitApp;
   document.querySelectorAll('.suggestion').forEach((button) => {
     button.onclick = () => {
@@ -757,6 +762,21 @@ async function showAudit() {
     showModal('Audit log', body);
   } catch (error) {
     showModal('Audit log', `<div class="empty">${escapeHtml(error.message)}</div>`);
+  }
+}
+
+async function showSsh() {
+  try {
+    const response = await fetch('/api/ssh');
+    const data = await response.json();
+    showModal('SSH status', `
+      <pre class="summary">${escapeHtml(data.status)}</pre>
+      <p class="hint" style="text-align:left;margin-top:14px">
+        Run <code>codeloop ssh-setup</code> in a terminal to create keys, load the agent
+        or enable the SSH server.
+      </p>`);
+  } catch (error) {
+    showModal('SSH status', `<div class="empty">${escapeHtml(error.message)}</div>`);
   }
 }
 
