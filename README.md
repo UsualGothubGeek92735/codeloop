@@ -18,12 +18,18 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Automatic SSH setup** - `codeloop setup` creates `~/.ssh`, generates an Ed25519 key if you
   have none, writes a starter SSH config, loads the key into ssh-agent when possible, copies
   the public key to your clipboard, and can install it on a remote host.
-- **Coding tools** - read, write, edit, list and delete files; run shell commands.
-- **SSH** - run commands remotely and upload/download files with SFTP. Hosts can be
+- **Coding tools** - read, write, edit, list and delete files; run shell commands; grep the codebase.
+- **SSH** - run commands remotely and upload/download files with SCP. Hosts can be
   `~/.ssh/config` aliases, `user@host` or `host:port`.
 - **Web** - DuckDuckGo search and readable web-page fetching.
-- **Browser automation** - open pages, click, type, wait, take screenshots (Playwright).
+- **Browser automation** - open pages, click, type, wait, take screenshots, using your
+  installed Chrome/Edge/Chromium through the DevTools protocol (no browser download).
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
+- **Permission engine + companion app** - control exactly which tools may run, confirm risky
+  actions, restrict folders and SSH hosts, or switch to read-only mode with the
+  [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion).
+- **Audit log** - every tool call is recorded with its decision and result preview.
+- **Project-aware** - reads `CODELOOP.md` or `AGENTS.md` from the working directory and follows it.
 - **Self-review loop** - a strict reviewer pass checks the final answer against the task and
   the tool observations, lists concrete issues, and forces fixes before the message is shown.
 - **Cross-platform** - Windows, macOS and Linux, with self-contained archives in Releases.
@@ -32,6 +38,7 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 
 - [Ollama](https://ollama.com) - `codeloop setup` installs it if missing
 - A model, for example `qwen2.5-coder:7b` - setup pulls the best one for your hardware
+- Chrome, Edge, Brave or Chromium for browser automation (optional)
 - .NET 10 SDK only if you build from source
 
 ## Install
@@ -90,10 +97,13 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 | `codeloop setup` | Set up SSH, install/start Ollama, pull the best model, save config |
 | `codeloop doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
 | `codeloop models` | List installed Ollama models |
+| `codeloop permissions [profile]` | Show the permission policy or apply `readonly`, `safe`, `standard`, `full` |
+| `codeloop audit [count]` | Show recent tool calls from the audit log |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
-| `codeloop browser-install` | Download Chromium for browser automation |
+| `codeloop browser-install` | Check the browser used for automation |
 
-In the interactive session: `/help`, `/models`, `/model <name>`, `/clear`, `/exit`.
+In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
+`/clear`, `/exit`.
 
 ## Tools the agent can use
 
@@ -101,10 +111,11 @@ In the interactive session: `/help`, `/models`, `/model <name>`, `/clear`, `/exi
 |---|---|
 | `run_shell` | Run a command on this computer |
 | `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `delete_path` | Work with files |
+| `search_files` | Grep file contents with a regex |
 | `ssh_exec` | Run a command on a remote computer |
-| `ssh_send_file`, `ssh_download_file` | Copy files between computers over SFTP |
+| `ssh_send_file`, `ssh_download_file` | Copy files between computers over SCP |
 | `web_search`, `web_fetch` | Search the web and read pages |
-| `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a Chromium browser |
+| `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a browser |
 | `serial_list`, `serial_send` | Talk to hardware over serial |
 
 ## SSH setup
@@ -158,6 +169,40 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
 Environment overrides: `OLLAMA_HOST`, `CODELOOP_MODEL`, `CODELOOP_CONFIG_DIR`,
 `CODELOOP_SSH_PASSWORD`.
 
+`permissions.json` in the same folder controls what the agent may do. A `CODELOOP.md` or
+`AGENTS.md` file in the working directory is injected into the agent's system prompt as
+project instructions.
+
+## Permissions and the companion app
+
+CodeLoop enforces a permission policy on every tool call, stored in `permissions.json`:
+
+- allowed/denied tools and confirmation lists
+- read-only mode
+- network, SSH, browser and hardware switches
+- allowed/denied local paths and SSH hosts
+- regex rules that block shell/SSH commands
+- auto-approval for dangerous tools (off by default)
+
+The default profile blocks access to sensitive folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, ...)
+and asks before dangerous actions. Available profiles: `readonly`, `safe`, `standard`, `full`.
+
+```bash
+codeloop permissions          # show the active policy
+codeloop permissions safe     # apply a profile
+codeloop audit 20             # show recent tool calls
+```
+
+Manage the same file with [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion),
+a small cross-platform app with an interactive menu for every permission, the audit log and
+a button to launch CodeLoop.
+
+## Audit log
+
+Every tool call is appended to `audit.jsonl` (next to the config) with its timestamp, the
+decision (`Allow`, `Confirmed`, `AutoApproved`, `Declined`, `Deny`) and a result preview.
+Use `codeloop audit [count]` or the companion app to inspect it.
+
 ## How the self-review loop works
 
 1. The model proposes a tool call or a final answer as JSON.
@@ -172,10 +217,13 @@ The review passes are visible in the terminal, so you can watch what it caught.
 
 ## Safety
 
-CodeLoop runs with your user permissions. Dangerous tools require confirmation unless you
-pass `--yes`. It does not sandbox commands. Review what the agent does, especially on remote
-machines - SSH commands run with the remote user's permissions. SSH host keys are accepted
-trust-on-first-use; manage `known_hosts` yourself for strict verification.
+CodeLoop runs with your user permissions. The permission policy restricts tools, paths, SSH
+hosts and known destructive commands, but it is not a sandbox: a shell command can still do
+whatever your user can do, so review what the agent does, especially on remote machines.
+Dangerous tools require confirmation unless `--yes` is passed. Tighten or loosen everything
+with `codeloop permissions` or the companion app. SSH commands run with the remote user's
+permissions, and SSH host keys are accepted trust-on-first-use; manage `known_hosts` yourself
+for strict verification.
 
 ## Development
 
@@ -191,9 +239,12 @@ src/CodeLoop/
   Protocol.cs     # JSON action parsing
   OllamaClient.cs # Ollama HTTP client
   Hardware.cs     # hardware detection + model recommendation
+  Permissions.cs  # policy engine (tools, paths, hosts, commands)
+  AuditLog.cs     # JSONL audit trail
   SshSetup.cs     # automatic SSH key/config/agent setup
   Bootstrap.cs    # Ollama install/start/pull + setup flow
   Cli.cs          # commands, REPL, doctor
+  SearchTools.cs  # regex code search
   Tools/          # shell, files, ssh, web, browser, serial
 ```
 

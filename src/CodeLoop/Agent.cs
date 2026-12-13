@@ -60,6 +60,9 @@ If there are no real issues, reply exactly:
     private readonly int _maxReviewRounds;
     private readonly bool _autoApprove;
     private readonly int _maxObservationChars;
+    private readonly PermissionPolicy? _policy;
+    private readonly AuditLog? _audit;
+    private readonly string? _projectInstructions;
 
     public Agent(
         ILlm llm,
@@ -68,7 +71,10 @@ If there are no real issues, reply exactly:
         int maxSteps = 40,
         int maxReviewRounds = 3,
         bool autoApprove = false,
-        int maxObservationChars = 8000)
+        int maxObservationChars = 8000,
+        PermissionPolicy? policy = null,
+        AuditLog? audit = null,
+        string? projectInstructions = null)
     {
         _llm = llm;
         _tools = tools;
@@ -77,13 +83,26 @@ If there are no real issues, reply exactly:
         _maxReviewRounds = maxReviewRounds;
         _autoApprove = autoApprove;
         _maxObservationChars = maxObservationChars;
+        _policy = policy;
+        _audit = audit;
+        _projectInstructions = projectInstructions;
     }
 
     public string Run(string task)
     {
+        var systemPrompt = SystemPromptTemplate.Replace("{tool_docs}", _tools.Docs());
+        if (!string.IsNullOrWhiteSpace(_projectInstructions))
+        {
+            var instructions = _projectInstructions.Length <= 6000
+                ? _projectInstructions
+                : _projectInstructions[..6000] + "\n...";
+            systemPrompt +=
+                "\n\nProject instructions (from the working directory; follow them):\n" +
+                instructions;
+        }
         var messages = new List<ChatMessage>
         {
-            new("system", SystemPromptTemplate.Replace("{tool_docs}", _tools.Docs())),
+            new("system", systemPrompt),
             new("user", task),
         };
         var invalidReplies = 0;
@@ -120,26 +139,47 @@ If there are no real issues, reply exactly:
             _ui.ToolCall(action.Tool, action.Args);
 
             string observation;
+            var decision = "Unknown";
+            string? reason = null;
             if (tool is null)
             {
                 observation = $"ERROR: unknown tool '{action.Tool}'. Available: {string.Join(", ", _tools.Names())}";
             }
-            else if (tool.Dangerous && !_autoApprove && !_ui.Confirm($"Run {action.Tool}?"))
-            {
-                observation = "The user declined to run this tool. Do not retry it.";
-            }
             else
             {
-                try
+                var permission = _policy?.Evaluate(tool, action.Args) ??
+                    (tool.Dangerous
+                        ? PermissionResult.Confirm("dangerous tool")
+                        : PermissionResult.Allow());
+                decision = permission.Decision.ToString();
+                reason = permission.Reason;
+
+                if (permission.Decision == PermissionDecision.Deny)
                 {
-                    observation = _tools.Run(action.Tool, action.Args);
+                    observation = $"DENIED by policy: {permission.Reason}";
                 }
-                catch (ToolException ex)
+                else if (permission.Decision == PermissionDecision.Confirm && !_autoApprove)
                 {
-                    observation = $"ERROR: {ex.Message}";
+                    if (_ui.Confirm($"Run {action.Tool}? ({permission.Reason})"))
+                    {
+                        decision = "Confirmed";
+                        observation = Execute(action.Tool, action.Args);
+                    }
+                    else
+                    {
+                        decision = "Declined";
+                        observation = "The user declined to run this tool. Do not retry it.";
+                    }
+                }
+                else
+                {
+                    if (permission.Decision == PermissionDecision.Confirm)
+                        decision = "AutoApproved";
+                    observation = Execute(action.Tool, action.Args);
                 }
             }
 
+            _audit?.Record(action.Tool, action.Args, observation, decision, reason);
             _ui.Observation(observation);
             var trimmed = observation.Length <= _maxObservationChars
                 ? observation
@@ -148,6 +188,18 @@ If there are no real issues, reply exactly:
         }
 
         return $"I stopped after {_maxSteps} steps without finishing. The task may need to be split into smaller pieces.";
+    }
+
+    private string Execute(string name, System.Text.Json.JsonElement args)
+    {
+        try
+        {
+            return _tools.Run(name, args);
+        }
+        catch (ToolException ex)
+        {
+            return $"ERROR: {ex.Message}";
+        }
     }
 
     private string Review(string task, List<ChatMessage> messages, string draft)

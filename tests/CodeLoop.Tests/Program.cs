@@ -97,6 +97,86 @@ var tests = new List<(string Name, Action Body)>
             Directory.Delete(root, recursive: true);
         }
     }),
+    ("permissions deny sensitive paths", () =>
+    {
+        var workdir = Path.GetTempPath();
+        var secret = Path.Combine(workdir, "secret-" + Guid.NewGuid().ToString("N"));
+        var permissions = new Permissions();
+        permissions.DeniedPaths.Add(secret);
+        var policy = new PermissionPolicy(permissions, workdir);
+        var tool = FileTools.Build(workdir).First(t => t.Name == "read_file");
+        var decision = policy.Evaluate(tool, Json(new { path = Path.Combine(secret, "key.txt") }));
+        Assert(decision.Decision == PermissionDecision.Deny, "sensitive path denied");
+    }),
+    ("permissions enforce allowed paths", () =>
+    {
+        var workdir = Path.Combine(Path.GetTempPath(), "codeloop-policy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workdir);
+        try
+        {
+            var permissions = new Permissions();
+            permissions.AllowedPaths.Add(workdir);
+            var policy = new PermissionPolicy(permissions, workdir);
+            var tool = FileTools.Build(workdir).First(t => t.Name == "write_file");
+            var inside = policy.Evaluate(tool, Json(new { path = Path.Combine(workdir, "a.txt"), content = "x" }));
+            Assert(inside.Decision == PermissionDecision.Allow, "inside allowed");
+            var outside = policy.Evaluate(tool, Json(new { path = "/etc/passwd", content = "x" }));
+            Assert(outside.Decision == PermissionDecision.Deny, "outside denied");
+        }
+        finally
+        {
+            Directory.Delete(workdir, recursive: true);
+        }
+    }),
+    ("permissions read-only mode", () =>
+    {
+        var permissions = new Permissions { ReadOnly = true };
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var tools = FileTools.Build(Path.GetTempPath()).ToDictionary(t => t.Name);
+        Assert(policy.Evaluate(tools["read_file"], Json(new { path = "any.txt" })).Decision != PermissionDecision.Deny, "reads allowed");
+        Assert(policy.Evaluate(tools["write_file"], Json(new { path = "any.txt", content = "x" })).Decision == PermissionDecision.Deny, "writes denied");
+    }),
+    ("permissions block dangerous commands", () =>
+    {
+        var policy = new PermissionPolicy(new Permissions(), Path.GetTempPath());
+        var tool = ShellTools.Build(Path.GetTempPath()).First();
+        Assert(policy.Evaluate(tool, Json(new { command = "rm -rf /" })).Decision == PermissionDecision.Deny, "rm -rf / blocked");
+        Assert(policy.Evaluate(tool, Json(new { command = "echo hello" })).Decision == PermissionDecision.Confirm, "normal command confirms");
+    }),
+    ("permissions ssh host allowlist", () =>
+    {
+        var permissions = new Permissions();
+        permissions.AllowedSshHosts.Add("*.example.com");
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var tool = SshTools.Build(Path.GetTempPath()).First(t => t.Name == "ssh_exec");
+        Assert(policy.Evaluate(tool, Json(new { host = "box.example.com", command = "uptime" })).Decision != PermissionDecision.Deny, "allowed host");
+        Assert(policy.Evaluate(tool, Json(new { host = "evil.test", command = "uptime" })).Decision == PermissionDecision.Deny, "blocked host");
+    }),
+    ("permissions disable network", () =>
+    {
+        var permissions = new Permissions { Network = false };
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var tool = WebTools.Build().First(t => t.Name == "web_search");
+        Assert(policy.Evaluate(tool, Json(new { query = "x" })).Decision == PermissionDecision.Deny, "network disabled");
+    }),
+    ("audit log writes and reads entries", () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), "codeloop-audit-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        try
+        {
+            var log = new AuditLog(path);
+            log.Record("read_file", Json(new { path = "a.txt" }), "content", "Allow");
+            log.Record("run_shell", Json(new { command = "ls" }), "ok", "Confirmed");
+            var entries = log.Tail(10);
+            Assert(entries.Count == 2, "two entries");
+            Assert(entries[1].Tool == "run_shell", "order preserved");
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }),
 };
 
 var failed = 0;
@@ -127,6 +207,12 @@ static string Invoke(Tool tool, object args)
 {
     using var document = JsonDocument.Parse(JsonSerializer.Serialize(args));
     return tool.Run(new ToolArgs(document.RootElement.Clone()));
+}
+
+static JsonElement Json(object args)
+{
+    using var document = JsonDocument.Parse(JsonSerializer.Serialize(args));
+    return document.RootElement.Clone();
 }
 
 sealed class FakeLlm : ILlm

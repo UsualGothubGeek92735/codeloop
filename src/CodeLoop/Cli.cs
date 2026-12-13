@@ -13,8 +13,10 @@ Usage:
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
   codeloop doctor                  show hardware, model recommendation and dependency status
   codeloop models                  list installed Ollama models
+  codeloop permissions [profile]   show permissions or apply a profile (readonly, safe, standard, full)
+  codeloop audit [count]           show recent tool calls from the audit log
   codeloop ssh-setup [user@host]    set up SSH keys/config/agent and optionally install the key on a host
-  codeloop browser-install         download Chromium for browser automation
+  codeloop browser-install         check for a browser used by browser automation
 
 Options:
   -m, --model <name>               Ollama model to use
@@ -26,13 +28,16 @@ Options:
   --headful                        show the automation browser window
   --version                        print the version
   -h, --help                       show this help
+
+Interactive commands:
+  /help  /models  /model <name>  /permissions  /audit  /clear  /exit
 """;
 
     public static int Run(string[] args)
     {
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -106,9 +111,57 @@ Options:
         var ui = new Ui(config.AutoApprove);
         var workdir = Path.GetFullPath(workdirOption);
         Directory.CreateDirectory(workdir);
+        var permissions = PermissionsStore.Load();
+        var policy = new PermissionPolicy(permissions, workdir);
+        var audit = new AuditLog();
 
         switch (command)
         {
+            case "permissions":
+            {
+                var requested = taskParts.FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(requested))
+                {
+                    var name = requested.Equals("reset", StringComparison.OrdinalIgnoreCase)
+                        ? "standard"
+                        : requested.ToLowerInvariant();
+                    if (!PermissionsStore.PresetNames().Contains(name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        ui.Error($"Unknown profile '{requested}'. Choose: {string.Join(", ", PermissionsStore.PresetNames())}");
+                        return 1;
+                    }
+                    permissions = PermissionsStore.Preset(name);
+                    PermissionsStore.Save(permissions);
+                    policy = new PermissionPolicy(permissions, workdir);
+                    ui.Info($"Applied permissions profile '{name}'.");
+                }
+                ui.Panel("Permissions", permissions.Summary());
+                ui.Info($"Permissions file: {PermissionsStore.Path}");
+                return 0;
+            }
+            case "audit":
+            {
+                var count = 20;
+                if (taskParts.FirstOrDefault() is { } rawCount &&
+                    int.TryParse(rawCount, out var parsedCount))
+                    count = Math.Clamp(parsedCount, 1, 500);
+                var entries = audit.Tail(count);
+                if (entries.Count == 0)
+                {
+                    ui.Info("No audit entries yet.");
+                    return 0;
+                }
+                foreach (var entry in entries)
+                {
+                    ui.Info(
+                        $"{entry.Timestamp}  {entry.Decision,-12} {entry.Tool}" +
+                        (string.IsNullOrEmpty(entry.Reason) ? "" : $"  ({entry.Reason})"));
+                    var result = entry.Result.Replace("\r", " ").Replace("\n", " ");
+                    ui.Info("   " + (result.Length > 180 ? result[..180] + "..." : result));
+                }
+                ui.Info($"Audit log: {audit.Path}");
+                return 0;
+            }
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
@@ -145,7 +198,16 @@ Options:
 
         var llm = new OllamaClient(config.Model, config.OllamaUrl, config.Temperature, config.NumCtx);
         var registry = ToolSetup.BuildRegistry(workdir, config.BrowserHeadless);
-        var agent = new Agent(llm, registry, ui, config.MaxSteps, config.MaxReviewRounds, config.AutoApprove);
+        var agent = new Agent(
+            llm,
+            registry,
+            ui,
+            config.MaxSteps,
+            config.MaxReviewRounds,
+            config.AutoApprove,
+            policy: policy,
+            audit: audit,
+            projectInstructions: LoadProjectInstructions(workdir));
 
         if (!interactive)
         {
@@ -161,7 +223,7 @@ Options:
             }
         }
 
-        return Repl(config, ui, agent, llm);
+        return Repl(config, ui, agent, llm, permissions, audit);
     }
 
     private static bool EnsureReady(Config config, Ui ui, bool interactive, bool assumeYes)
@@ -237,7 +299,13 @@ Options:
         return true;
     }
 
-    private static int Repl(Config config, Ui ui, Agent agent, OllamaClient llm)
+    private static int Repl(
+        Config config,
+        Ui ui,
+        Agent agent,
+        OllamaClient llm,
+        Permissions permissions,
+        AuditLog audit)
     {
         ui.Banner(config.Model);
         while (true)
@@ -284,6 +352,25 @@ Options:
                 case "/clear":
                     try { Console.Clear(); } catch (IOException) { /* redirected output */ }
                     continue;
+                case "/permissions":
+                    ui.Panel("Permissions", permissions.Summary());
+                    ui.Info($"Permissions file: {PermissionsStore.Path}");
+                    continue;
+                case "/audit":
+                {
+                    var entries = audit.Tail(10);
+                    if (entries.Count == 0)
+                    {
+                        ui.Info("No audit entries yet.");
+                    }
+                    else
+                    {
+                        foreach (var entry in entries)
+                            ui.Info($"{entry.Timestamp}  {entry.Decision,-12} {entry.Tool}");
+                        ui.Info($"Audit log: {audit.Path}");
+                    }
+                    continue;
+                }
             }
 
             if (line.StartsWith("/model ", StringComparison.Ordinal))
@@ -351,6 +438,9 @@ Options:
         var sshConfig = Path.Combine(sshDir, "config");
         ui.Info($"SSH config: {(File.Exists(sshConfig) ? sshConfig : "not found (optional)")}");
         ui.Info($"Browser: {BrowserSession.FindBrowser() ?? "not found - install Chrome, Edge or Chromium"}");
+        var permissions = PermissionsStore.Load();
+        ui.Info($"Permissions: {permissions.Profile} profile ({PermissionsStore.Path})");
+        ui.Info($"Audit log: {Path.Combine(ConfigStore.ConfigDir, "audit.jsonl")}");
         ui.Info($"Config file: {ConfigStore.ConfigPath}");
         ui.Info($"Working directory: {workdir}");
         ui.Info($".NET runtime: {RuntimeInformation.FrameworkDescription}");
@@ -369,6 +459,17 @@ Options:
         ui.Info($"Found browser: {browser}");
         ui.Info("No download is needed - CodeLoop drives this browser through the DevTools protocol.");
         return 0;
+    }
+
+    private static string? LoadProjectInstructions(string workdir)
+    {
+        foreach (var name in new[] { "CODELOOP.md", "AGENTS.md" })
+        {
+            var path = Path.Combine(workdir, name);
+            if (File.Exists(path))
+                return File.ReadAllText(path);
+        }
+        return null;
     }
 
     private static string NormalizeUrl(string value)

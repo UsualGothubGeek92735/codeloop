@@ -72,10 +72,28 @@ public sealed class Ui : IAgentUi
         WriteLine(border, ConsoleColor.Cyan);
         WriteLine("| " + title.PadRight(width - 1) + "|", ConsoleColor.Cyan);
         WriteLine("|" + new string(' ', width) + "|", ConsoleColor.Cyan);
+        var inner = Math.Max(1, width - 2);
         foreach (var line in lines)
         {
-            var trimmed = line.Length > width - 2 ? line[..(width - 2)] : line;
-            WriteLine("| " + trimmed.PadRight(width - 1) + "|");
+            var remaining = line;
+            if (remaining.Length == 0)
+            {
+                WriteLine("|" + new string(' ', width) + "|");
+                continue;
+            }
+            while (remaining.Length > 0)
+            {
+                var take = Math.Min(inner, remaining.Length);
+                if (take < remaining.Length)
+                {
+                    var space = remaining.LastIndexOf(' ', take);
+                    if (space > inner / 3)
+                        take = space;
+                }
+                var chunk = remaining[..take];
+                WriteLine("| " + chunk.PadRight(width - 1) + "|");
+                remaining = remaining[take..].TrimStart();
+            }
         }
         WriteLine(border, ConsoleColor.Cyan);
     }
