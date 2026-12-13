@@ -35,6 +35,19 @@ Interactive commands:
 
     public static int Run(string[] args)
     {
+        try
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+        }
+        catch (Exception)
+        {
+            // Some redirected consoles refuse encoding changes.
+        }
+        if (!Console.IsOutputRedirected)
+        {
+            try { Console.Title = "CodeLoop"; } catch (Exception) { /* not supported everywhere */ }
+        }
+
         var argv = args.ToList();
         string? command = null;
         if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit")
@@ -223,7 +236,7 @@ Interactive commands:
             }
         }
 
-        return Repl(config, ui, agent, llm, permissions, audit);
+        return Repl(config, ui, agent, llm, permissions, audit, workdir);
     }
 
     private static bool EnsureReady(Config config, Ui ui, bool interactive, bool assumeYes)
@@ -305,12 +318,13 @@ Interactive commands:
         Agent agent,
         OllamaClient llm,
         Permissions permissions,
-        AuditLog audit)
+        AuditLog audit,
+        string workdir)
     {
-        ui.Banner(config.Model);
+        ui.Banner(config.Model, workdir, permissions.Profile);
         while (true)
         {
-            Console.Write("you> ");
+            ui.Prompt();
             string? line;
             try
             {
@@ -339,7 +353,16 @@ Interactive commands:
                     ui.Info("bye");
                     return 0;
                 case "/help":
-                    ui.Help(HelpText);
+                    ui.Panel(
+                        "Commands",
+                        "/help          show this help\n" +
+                        "/models        list installed Ollama models\n" +
+                        "/model <name>  switch model for this session\n" +
+                        "/permissions   show the active permission policy\n" +
+                        "/audit         show recent tool calls\n" +
+                        "/clear         clear the screen\n" +
+                        "/exit          quit",
+                        ConsoleColor.Cyan);
                     continue;
                 case "/models":
                     try

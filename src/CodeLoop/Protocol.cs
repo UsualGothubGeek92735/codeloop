@@ -105,9 +105,15 @@ public static class Protocol
         if (toolElement is { ValueKind: JsonValueKind.String } toolString &&
             !string.IsNullOrWhiteSpace(toolString.GetString()))
         {
+            var toolName = toolString.GetString()!.Trim();
+            if (toolName is "final" or "finish" or "answer" &&
+                Prop(args, "message", "final", "answer", "text") is { ValueKind: JsonValueKind.String } finalText &&
+                !string.IsNullOrWhiteSpace(finalText.GetString()))
+                return new AgentAction(thought, null, EmptyObject, finalText.GetString());
+
             if (args.ValueKind != JsonValueKind.Object)
                 args = EmptyObject;
-            return new AgentAction(thought, toolString.GetString()!.Trim(), args, null);
+            return new AgentAction(thought, toolName, args, null);
         }
 
         return null;

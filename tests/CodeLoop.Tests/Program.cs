@@ -30,6 +30,11 @@ var tests = new List<(string Name, Action Body)>
     {
         Assert(Protocol.ParseAction("I will just do it.") is null, "plain prose is invalid");
     }),
+    ("protocol converts a final tool-shaped reply", () =>
+    {
+        var action = Protocol.ParseAction("""{"tool":"final","args":{"message":"done"}}""");
+        Assert(action?.Final == "done", "final tool becomes a final answer");
+    }),
     ("agent runs a tool then reviews until clean", () =>
     {
         var seen = new List<string>();

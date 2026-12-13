@@ -1,10 +1,13 @@
+using System.Text;
+using System.Text.Json;
+
 namespace CodeLoop;
 
 public interface IAgentUi
 {
     T Status<T>(string text, Func<T> action);
     void Warn(string text);
-    void ToolCall(string name, System.Text.Json.JsonElement args);
+    void ToolCall(string name, JsonElement args);
     void Observation(string text);
     bool Confirm(string question);
     void ReviewIssues(int round, IReadOnlyList<string> issues);
@@ -12,106 +15,214 @@ public interface IAgentUi
     void ReviewCapped(int rounds);
 }
 
+/// <summary>
+/// Terminal UI with rounded panels, colour hierarchy and a spinner.
+/// Falls back to plain, readable text when output is redirected or NO_COLOR is set.
+/// </summary>
 public sealed class Ui : IAgentUi
 {
     private readonly bool _color;
+    private readonly bool _interactive;
+    private readonly bool _unicode;
+
     public bool AutoApprove { get; set; }
 
     public Ui(bool autoApprove = false)
     {
         AutoApprove = autoApprove;
-        _color = !Console.IsOutputRedirected &&
+        _interactive = !Console.IsOutputRedirected;
+        _color = _interactive &&
                  Environment.GetEnvironmentVariable("NO_COLOR") is null &&
                  Environment.GetEnvironmentVariable("TERM") != "dumb";
+        _unicode = Environment.GetEnvironmentVariable("CODELOOP_ASCII") != "1" &&
+                   (!OperatingSystem.IsWindows() ||
+                    Console.OutputEncoding.CodePage == Encoding.UTF8.CodePage);
     }
+
+    private int Width => _interactive && Console.WindowWidth > 20
+        ? Math.Clamp(Console.WindowWidth - 1, 40, 100)
+        : 80;
+
+    private string Glyph(string unicode, string ascii) => _unicode ? unicode : ascii;
+
+    // ---------------------------------------------------------------- output
+
+    private void Write(string text, ConsoleColor? color = null, bool error = false)
+    {
+        var writer = error ? Console.Error : Console.Out;
+        if (!_color || color is null)
+        {
+            writer.Write(text);
+            return;
+        }
+        var previous = Console.ForegroundColor;
+        Console.ForegroundColor = color.Value;
+        writer.Write(text);
+        Console.ForegroundColor = previous;
+    }
+
+    private void WriteLine(string text = "", ConsoleColor? color = null, bool error = false)
+    {
+        Write(text + Environment.NewLine, color, error);
+    }
+
+    public void Info(string text) => WriteLine(text);
+
+    public void Warn(string text) =>
+        WriteLine($"{Glyph("⚠", "!")} {text}", ConsoleColor.Yellow);
+
+    public void Error(string text) =>
+        WriteLine($"{Glyph("✖", "x")} {text}", ConsoleColor.Red, error: true);
+
+    public void Success(string text) =>
+        WriteLine($"{Glyph("✔", "+")} {text}", ConsoleColor.Green);
+
+    public void Prompt()
+    {
+        Write("you", ConsoleColor.Cyan);
+        Write(_unicode ? " ❯ " : " > ", ConsoleColor.DarkGray);
+    }
+
+    public void Help(string text) => WriteLine(text);
+
+    // ---------------------------------------------------------------- spinner
 
     public T Status<T>(string text, Func<T> action)
     {
-        if (!_color || Console.IsOutputRedirected)
+        if (!_interactive)
             return action();
 
-        Console.Write(text + " ...");
+        using var cancellation = new CancellationTokenSource();
+        var frames = _unicode
+            ? new[] { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+            : new[] { "|", "/", "-", "\\" };
+        var spinner = Task.Run(() =>
+        {
+            var index = 0;
+            var color = Console.ForegroundColor;
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            while (!cancellation.IsCancellationRequested)
+            {
+                Console.Write($"\r{frames[index++ % frames.Length]} {text}   ");
+                Thread.Sleep(90);
+            }
+            Console.ForegroundColor = color;
+        });
+
         try
         {
             return action();
         }
         finally
         {
-            var width = text.Length + 8;
+            cancellation.Cancel();
+            try { spinner.Wait(1000); } catch (AggregateException) { /* ignore */ }
+            var width = Math.Min(text.Length + 8, Width);
             Console.Write("\r" + new string(' ', width) + "\r");
         }
     }
 
-    private void WriteLine(string text, ConsoleColor? color = null, bool error = false)
+    // ---------------------------------------------------------------- panels
+
+    public void Panel(string title, string body) => Panel(title, body, ConsoleColor.Cyan);
+
+    public void Panel(string title, string body, ConsoleColor accent)
     {
-        var writer = error ? Console.Error : Console.Out;
-        if (!_color || color is null)
+        var innerWidth = Math.Max(20, Width - 4);
+        var wrapped = Wrap(body, innerWidth).ToList();
+        if (wrapped.Count == 0)
+            wrapped.Add("");
+
+        var contentWidth = Math.Max(
+            Math.Max(title.Length + 2, wrapped.Max(line => line.Length)),
+            Math.Min(innerWidth, 40));
+        var width = Math.Clamp(contentWidth + 4, 34, Width);
+
+        var topLeft = Glyph("╭", "+");
+        var topRight = Glyph("╮", "+");
+        var bottomLeft = Glyph("╰", "+");
+        var bottomRight = Glyph("╯", "+");
+        var horizontal = Glyph("─", "-");
+        var vertical = Glyph("│", "|");
+
+        var dashes = Math.Max(0, width - title.Length - 5);
+        WriteLine(
+            $"{topLeft}{horizontal} {title} {new string(horizontal[0], dashes)}{topRight}",
+            accent);
+        foreach (var line in wrapped)
         {
-            writer.WriteLine(text);
-            return;
+            var padded = line.Length > width - 4 ? line[..(width - 4)] : line.PadRight(width - 4);
+            WriteLine($"{vertical} {padded} {vertical}");
         }
-        var previous = Console.ForegroundColor;
-        Console.ForegroundColor = color.Value;
-        writer.WriteLine(text);
-        Console.ForegroundColor = previous;
+        WriteLine($"{bottomLeft}{new string(horizontal[0], width - 2)}{bottomRight}", accent);
     }
 
-    public void Info(string text) => WriteLine(text);
-
-    public void Warn(string text) => WriteLine("! " + text, ConsoleColor.Yellow);
-
-    public void Error(string text) => WriteLine("x " + text, ConsoleColor.Red, error: true);
-
-    public void Panel(string title, string body)
+    private static IEnumerable<string> Wrap(string text, int width)
     {
-        var lines = body.Replace("\r\n", "\n").Split('\n');
-        var width = Math.Min(
-            Math.Max(title.Length, lines.Max(line => line.Length)) + 2,
-            Math.Max(20, Console.WindowWidth - 4));
-        var border = "+" + new string('-', width) + "+";
-        WriteLine(border, ConsoleColor.Cyan);
-        WriteLine("| " + title.PadRight(width - 1) + "|", ConsoleColor.Cyan);
-        WriteLine("|" + new string(' ', width) + "|", ConsoleColor.Cyan);
-        var inner = Math.Max(1, width - 2);
-        foreach (var line in lines)
+        if (width <= 0)
         {
-            var remaining = line;
-            if (remaining.Length == 0)
+            yield return "";
+            yield break;
+        }
+        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.Replace("\t", "    ");
+            if (line.Length == 0)
             {
-                WriteLine("|" + new string(' ', width) + "|");
+                yield return "";
                 continue;
             }
-            while (remaining.Length > 0)
+
+            // Hanging indent: align wrapped values under a "label: value" line.
+            var indent = "";
+            var colon = line.IndexOf(':');
+            if (colon > 0 && colon < 40)
             {
-                var take = Math.Min(inner, remaining.Length);
-                if (take < remaining.Length)
-                {
-                    var space = remaining.LastIndexOf(' ', take);
-                    if (space > inner / 3)
-                        take = space;
-                }
-                var chunk = remaining[..take];
-                WriteLine("| " + chunk.PadRight(width - 1) + "|");
-                remaining = remaining[take..].TrimStart();
+                var valueStart = colon + 1;
+                while (valueStart < line.Length && line[valueStart] == ' ')
+                    valueStart++;
+                if (valueStart < line.Length)
+                    indent = new string(' ', valueStart);
             }
+            if (indent.Length >= width)
+                indent = "";
+
+            var remaining = line;
+            var prefix = "";
+            while (remaining.Length > width - prefix.Length)
+            {
+                var available = Math.Max(1, width - prefix.Length);
+                var cut = remaining.LastIndexOf(' ', Math.Min(available, remaining.Length - 1));
+                if (cut <= 0)
+                    cut = available;
+                yield return prefix + remaining[..cut].TrimEnd();
+                remaining = remaining[cut..].TrimStart();
+                prefix = indent;
+            }
+            yield return prefix + remaining;
         }
-        WriteLine(border, ConsoleColor.Cyan);
     }
 
-    public void ToolCall(string name, System.Text.Json.JsonElement args)
+    // ---------------------------------------------------------------- agent UI
+
+    public void ToolCall(string name, JsonElement args)
     {
         var rendered = args.GetRawText();
-        if (rendered.Length > 500)
-            rendered = rendered[..500] + "...";
-        WriteLine($"-> {name} {rendered}", ConsoleColor.Cyan);
+        if (rendered.Length > 280)
+            rendered = rendered[..280] + "...";
+        Write($"  {Glyph("◆", "*")} ", ConsoleColor.Cyan);
+        Write(name, ConsoleColor.Cyan);
+        WriteLine($"  {rendered}", ConsoleColor.DarkGray);
     }
 
     public void Observation(string text)
     {
-        var preview = text.Length <= 1500 ? text : text[..1500] + "\n...";
-        WriteLine("observation:", ConsoleColor.DarkGray);
-        foreach (var line in preview.Replace("\r\n", "\n").Split('\n'))
-            WriteLine("  " + line, ConsoleColor.DarkGray);
+        var truncated = text.Length <= 1600 ? text : text[..1600] + "\n...";
+        var accent = truncated.StartsWith("ERROR", StringComparison.Ordinal) ||
+                     truncated.StartsWith("DENIED", StringComparison.Ordinal)
+            ? ConsoleColor.Red
+            : ConsoleColor.DarkGray;
+        Panel("observation", truncated, accent);
     }
 
     public bool Confirm(string question)
@@ -121,37 +232,67 @@ public sealed class Ui : IAgentUi
             Warn($"auto-approved: {question}");
             return true;
         }
-        Console.Write(question + " [y/N] ");
+        Write($"{Glyph("?", "?")} {question} ", ConsoleColor.Yellow);
+        Write("[y/N] ", ConsoleColor.DarkGray);
         var answer = Console.ReadLine()?.Trim().ToLowerInvariant();
         return answer is "y" or "yes";
     }
 
     public void ReviewIssues(int round, IReadOnlyList<string> issues)
     {
-        WriteLine($"self-review {round}: {issues.Count} issue(s) to fix", ConsoleColor.Yellow);
-        foreach (var issue in issues)
-            WriteLine("  - " + issue, ConsoleColor.Yellow);
+        var body = string.Join(
+            Environment.NewLine,
+            issues.Select((issue, index) => $"{index + 1}. {issue}"));
+        Panel(
+            $"self-review {round} {Glyph("·", "-")} {issues.Count} issue(s) to fix",
+            body,
+            ConsoleColor.Yellow);
     }
 
-    public void ReviewClean(int round) => WriteLine($"self-review {round}: clean", ConsoleColor.Green);
+    public void ReviewClean(int round) =>
+        Success($"self-review {round} {Glyph("·", "-")} clean");
 
     public void ReviewCapped(int rounds) =>
         Warn($"Self-review reached the {rounds}-round limit; sending the best draft.");
 
     public void Final(string text)
     {
-        Console.WriteLine();
-        Console.WriteLine(text);
-        Console.WriteLine();
+        WriteLine();
+        var dashes = Math.Max(4, Width - 11);
+        Write("─ CodeLoop ", ConsoleColor.Cyan);
+        WriteLine(new string('─', dashes), ConsoleColor.DarkGray);
+        WriteLine();
+
+        var inCode = false;
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                inCode = !inCode;
+                WriteLine(line, ConsoleColor.DarkGray);
+                continue;
+            }
+            if (inCode)
+                WriteLine(line, ConsoleColor.Gray);
+            else if (line.StartsWith('#'))
+                WriteLine(line, ConsoleColor.White);
+            else
+                WriteLine(line);
+        }
+        WriteLine();
     }
 
-    public void Banner(string model)
+    public void Banner(string model, string workdir, string profile)
     {
-        Panel(
-            "CodeLoop - local AI coding agent",
-            $"model: {model}{Environment.NewLine}" +
-            $"commands: /help, /models, /model <name>, /exit");
+        var body = string.Join(
+            Environment.NewLine,
+            $"local AI coding agent {Glyph("·", "-")} Ollama",
+            "",
+            $"model    {model}",
+            $"profile  {profile}",
+            $"workdir  {workdir}",
+            "",
+            $"/help for commands {Glyph("·", "-")} /exit to quit");
+        Panel("CodeLoop", body);
     }
-
-    public void Help(string text) => Console.WriteLine(text);
 }

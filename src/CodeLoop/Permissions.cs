@@ -77,7 +77,7 @@ public sealed class Permissions
         text.AppendLine($"allowed paths:        {List(AllowedPaths)}");
         text.AppendLine($"denied paths:         {List(DeniedPaths)}");
         text.AppendLine($"allowed ssh hosts:    {List(AllowedSshHosts)}");
-        text.AppendLine($"blocked command rules:{DeniedCommandPatterns.Count}");
+        text.AppendLine($"blocked command rules: {DeniedCommandPatterns.Count}");
         return text.ToString().TrimEnd();
     }
 }
