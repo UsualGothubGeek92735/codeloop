@@ -1,0 +1,393 @@
+using System.Runtime.InteropServices;
+
+namespace CodeLoop;
+
+public static class Cli
+{
+    private const string HelpText = """
+CodeLoop - a self-reviewing local AI coding agent powered by Ollama.
+
+Usage:
+  codeloop                         interactive session
+  codeloop "<task>"                run one task
+  codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
+  codeloop doctor                  show hardware, model recommendation and dependency status
+  codeloop models                  list installed Ollama models
+  codeloop ssh-setup [user@host]    set up SSH keys/config/agent and optionally install the key on a host
+  codeloop browser-install         download Chromium for browser automation
+
+Options:
+  -m, --model <name>               Ollama model to use
+  --ollama-url <url>               Ollama server URL (default http://localhost:11434)
+  -y, --yes                        auto-approve prompts and dangerous tools
+  --max-steps <n>                  maximum agent steps per task
+  --max-review-rounds <n>          maximum self-review passes before replying
+  --workdir <path>                 working directory for file and shell tools
+  --headful                        show the automation browser window
+  --version                        print the version
+  -h, --help                       show this help
+""";
+
+    public static int Run(string[] args)
+    {
+        var argv = args.ToList();
+        string? command = null;
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install")
+        {
+            command = argv[0];
+            argv.RemoveAt(0);
+        }
+
+        var config = ConfigStore.Load();
+        var envHost = Environment.GetEnvironmentVariable("OLLAMA_HOST");
+        if (!string.IsNullOrWhiteSpace(envHost))
+            config.OllamaUrl = NormalizeUrl(envHost);
+        var envModel = Environment.GetEnvironmentVariable("CODELOOP_MODEL");
+        if (!string.IsNullOrWhiteSpace(envModel))
+            config.Model = envModel;
+
+        var taskParts = new List<string>();
+        var workdirOption = ".";
+        var assumeYes = false;
+
+        for (var i = 0; i < argv.Count; i++)
+        {
+            switch (argv[i])
+            {
+                case "--model":
+                case "-m":
+                    if (i + 1 >= argv.Count)
+                        return Usage("--model needs a value");
+                    config.Model = argv[++i];
+                    break;
+                case "--ollama-url":
+                    if (i + 1 >= argv.Count)
+                        return Usage("--ollama-url needs a value");
+                    config.OllamaUrl = NormalizeUrl(argv[++i]);
+                    break;
+                case "--yes":
+                case "-y":
+                    assumeYes = true;
+                    config.AutoApprove = true;
+                    break;
+                case "--max-steps":
+                    if (i + 1 >= argv.Count || !int.TryParse(argv[++i], out var maxSteps))
+                        return Usage("--max-steps needs a number");
+                    config.MaxSteps = Math.Max(1, maxSteps);
+                    break;
+                case "--max-review-rounds":
+                    if (i + 1 >= argv.Count || !int.TryParse(argv[++i], out var rounds))
+                        return Usage("--max-review-rounds needs a number");
+                    config.MaxReviewRounds = Math.Max(0, rounds);
+                    break;
+                case "--workdir":
+                    if (i + 1 >= argv.Count)
+                        return Usage("--workdir needs a value");
+                    workdirOption = argv[++i];
+                    break;
+                case "--headful":
+                    config.BrowserHeadless = false;
+                    break;
+                case "--version":
+                    Console.WriteLine($"codeloop {Version()}");
+                    return 0;
+                case "--help":
+                case "-h":
+                    Console.WriteLine(HelpText);
+                    return 0;
+                default:
+                    if (argv[i].StartsWith('-'))
+                        return Usage($"Unknown option: {argv[i]}");
+                    taskParts.Add(argv[i]);
+                    break;
+            }
+        }
+
+        var ui = new Ui(config.AutoApprove);
+        var workdir = Path.GetFullPath(workdirOption);
+        Directory.CreateDirectory(workdir);
+
+        switch (command)
+        {
+            case "doctor":
+                return Doctor(config, workdir);
+            case "setup":
+                Bootstrap.Setup(config, ui, assumeYes);
+                return 0;
+            case "ssh-setup":
+                SshSetup.Run(ui, taskParts.FirstOrDefault());
+                return 0;
+            case "browser-install":
+                return BrowserCheck(ui);
+            case "models":
+                if (!Bootstrap.ServerUp(config.OllamaUrl))
+                {
+                    ui.Error($"Ollama is not reachable at {config.OllamaUrl}. Run `codeloop setup`.");
+                    return 1;
+                }
+                try
+                {
+                    var models = new OllamaClient(config.Model, config.OllamaUrl).ListModels();
+                    ui.Info(models.Count == 0 ? "No models installed." : string.Join(Environment.NewLine, models));
+                    return 0;
+                }
+                catch (LlmException ex)
+                {
+                    ui.Error(ex.Message);
+                    return 1;
+                }
+        }
+
+        var task = string.Join(" ", taskParts).Trim();
+        var interactive = task.Length == 0;
+        if (!EnsureReady(config, ui, interactive, assumeYes))
+            return 1;
+
+        var llm = new OllamaClient(config.Model, config.OllamaUrl, config.Temperature, config.NumCtx);
+        var registry = ToolSetup.BuildRegistry(workdir, config.BrowserHeadless);
+        var agent = new Agent(llm, registry, ui, config.MaxSteps, config.MaxReviewRounds, config.AutoApprove);
+
+        if (!interactive)
+        {
+            try
+            {
+                ui.Final(agent.Run(task));
+                return 0;
+            }
+            catch (LlmException ex)
+            {
+                ui.Error(ex.Message);
+                return 1;
+            }
+        }
+
+        return Repl(config, ui, agent, llm);
+    }
+
+    private static bool EnsureReady(Config config, Ui ui, bool interactive, bool assumeYes)
+    {
+        if (!Bootstrap.ServerUp(config.OllamaUrl))
+        {
+            if (Bootstrap.FindOllama() is not null)
+            {
+                if (!Bootstrap.EnsureServer(config.OllamaUrl, ui))
+                {
+                    ui.Error("Ollama is not running.");
+                    return false;
+                }
+            }
+            else
+            {
+                ui.Warn("Ollama is not installed.");
+                if (interactive && (assumeYes || ui.Confirm("Run setup now to install Ollama and set up SSH?")))
+                {
+                    config = Bootstrap.Setup(config, ui, assumeYes);
+                    if (!Bootstrap.ServerUp(config.OllamaUrl))
+                        return false;
+                }
+                else
+                {
+                    ui.Info("Run `codeloop setup` to install Ollama and a model.");
+                    return false;
+                }
+            }
+        }
+
+        var client = new OllamaClient(config.Model, config.OllamaUrl);
+        List<string> models;
+        try
+        {
+            models = client.ListModels();
+        }
+        catch (LlmException ex)
+        {
+            ui.Error(ex.Message);
+            return false;
+        }
+
+        if (!models.Contains(config.Model))
+        {
+            var hardware = HardwareDetector.Detect();
+            var recommended = HardwareDetector.RecommendModel(hardware);
+            ui.Warn($"Model {config.Model} is not installed.");
+            if ((interactive || assumeYes) &&
+                (assumeYes || ui.Confirm($"Pull {recommended.Name} now? ({recommended.Params}, ~{recommended.DownloadGb} GB)")))
+            {
+                if (Bootstrap.PullModel(recommended.Name, config.OllamaUrl, ui))
+                {
+                    try { models = client.ListModels(); }
+                    catch (LlmException) { /* keep the old list */ }
+                }
+            }
+            if (!models.Contains(config.Model) && models.Contains(recommended.Name))
+            {
+                config.Model = recommended.Name;
+                ui.Info($"Using {recommended.Name}.");
+            }
+            if (!models.Contains(config.Model))
+            {
+                ui.Error($"No usable model. Run `codeloop setup` or: ollama pull {recommended.Name}");
+                return false;
+            }
+        }
+
+        var warning = HardwareDetector.FitWarning(HardwareDetector.Detect(), config.Model, suggestUpgrade: false);
+        if (warning is not null)
+            ui.Warn(warning);
+        return true;
+    }
+
+    private static int Repl(Config config, Ui ui, Agent agent, OllamaClient llm)
+    {
+        ui.Banner(config.Model);
+        while (true)
+        {
+            Console.Write("you> ");
+            string? line;
+            try
+            {
+                line = Console.ReadLine();
+            }
+            catch (IOException)
+            {
+                line = null;
+            }
+            if (line is null)
+            {
+                ui.Info("bye");
+                return 0;
+            }
+
+            line = line.Trim();
+            if (line.Length == 0)
+                continue;
+
+            switch (line)
+            {
+                case "/exit":
+                case "/quit":
+                case "exit":
+                case "quit":
+                    ui.Info("bye");
+                    return 0;
+                case "/help":
+                    ui.Help(HelpText);
+                    continue;
+                case "/models":
+                    try
+                    {
+                        var modelList = string.Join(", ", llm.ListModels());
+                        ui.Info(modelList.Length > 0 ? modelList : "no models installed");
+                    }
+                    catch (LlmException ex) { ui.Error(ex.Message); }
+                    continue;
+                case "/clear":
+                    try { Console.Clear(); } catch (IOException) { /* redirected output */ }
+                    continue;
+            }
+
+            if (line.StartsWith("/model ", StringComparison.Ordinal))
+            {
+                llm.Model = line[7..].Trim();
+                config.Model = llm.Model;
+                ui.Info($"Model set to {llm.Model}");
+                continue;
+            }
+
+            try
+            {
+                ui.Final(agent.Run(line));
+            }
+            catch (LlmException ex)
+            {
+                ui.Error(ex.Message);
+            }
+        }
+    }
+
+    private static int Doctor(Config config, string workdir)
+    {
+        var ui = new Ui();
+        var hardware = HardwareDetector.Detect();
+        var recommended = HardwareDetector.RecommendModel(hardware);
+        ui.Panel("Hardware", HardwareDetector.Describe(hardware));
+        ui.Panel(
+            "Recommended model",
+            $"{recommended.Name} ({recommended.Params}, ~{recommended.DownloadGb} GB){Environment.NewLine}{recommended.Note}");
+
+        var ollama = Bootstrap.FindOllama();
+        ui.Info($"Ollama binary: {ollama ?? "NOT FOUND"}");
+        if (Bootstrap.ServerUp(config.OllamaUrl))
+        {
+            ui.Info($"Ollama server: running at {config.OllamaUrl}");
+            try
+            {
+                var models = new OllamaClient(config.Model, config.OllamaUrl).ListModels();
+                ui.Info($"Installed models: {(models.Count > 0 ? string.Join(", ", models) : "none")}");
+            }
+            catch (LlmException ex)
+            {
+                ui.Warn(ex.Message);
+            }
+        }
+        else
+        {
+            ui.Warn($"Ollama server: not reachable at {config.OllamaUrl}");
+        }
+
+        ui.Info($"Configured model: {config.Model}");
+        var fit = HardwareDetector.FitWarning(hardware, config.Model);
+        if (fit is not null)
+            ui.Warn(fit);
+        else
+            ui.Info("Configured model fits this hardware.");
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var sshDir = Path.Combine(home, ".ssh");
+        var key = new[] { "id_ed25519", "id_ecdsa", "id_rsa" }
+            .Select(name => Path.Combine(sshDir, name))
+            .FirstOrDefault(File.Exists);
+        ui.Info($"SSH key: {key ?? "not found - run `codeloop ssh-setup`"}");
+        var sshConfig = Path.Combine(sshDir, "config");
+        ui.Info($"SSH config: {(File.Exists(sshConfig) ? sshConfig : "not found (optional)")}");
+        ui.Info($"Browser: {BrowserSession.FindBrowser() ?? "not found - install Chrome, Edge or Chromium"}");
+        ui.Info($"Config file: {ConfigStore.ConfigPath}");
+        ui.Info($"Working directory: {workdir}");
+        ui.Info($".NET runtime: {RuntimeInformation.FrameworkDescription}");
+        return 0;
+    }
+
+    private static int BrowserCheck(Ui ui)
+    {
+        var browser = BrowserSession.FindBrowser();
+        if (browser is null)
+        {
+            ui.Error("No Chrome, Edge, Brave or Chromium browser was found.");
+            ui.Info("Install one (for example from https://www.google.com/chrome/) and run this again.");
+            return 1;
+        }
+        ui.Info($"Found browser: {browser}");
+        ui.Info("No download is needed - CodeLoop drives this browser through the DevTools protocol.");
+        return 0;
+    }
+
+    private static string NormalizeUrl(string value)
+    {
+        value = value.Trim().TrimEnd('/');
+        if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            value = "http://" + value;
+        return value;
+    }
+
+    private static int Usage(string message)
+    {
+        Console.Error.WriteLine(message);
+        Console.Error.WriteLine();
+        Console.Error.WriteLine(HelpText);
+        return 2;
+    }
+
+    private static string Version() =>
+        typeof(Cli).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+}

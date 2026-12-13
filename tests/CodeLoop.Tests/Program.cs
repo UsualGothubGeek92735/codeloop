@@ -1,0 +1,160 @@
+using System.Text.Json;
+using CodeLoop;
+
+var tests = new List<(string Name, Action Body)>
+{
+    ("protocol parses a tool action", () =>
+    {
+        var action = Protocol.ParseAction("""{"thought":"run","tool":"run_shell","args":{"command":"ls"}}""");
+        Assert(action is not null, "action should parse");
+        Assert(action!.Tool == "run_shell", "tool name");
+        Assert(action.Args.GetProperty("command").GetString() == "ls", "args");
+    }),
+    ("protocol parses a final action", () =>
+    {
+        var action = Protocol.ParseAction("""{"final":"all good"}""");
+        Assert(action?.Final == "all good", "final text");
+    }),
+    ("protocol handles fenced JSON", () =>
+    {
+        var action = Protocol.ParseAction("Here:\n```json\n{\"tool\":\"web_search\",\"args\":{\"query\":\"x\"}}\n```");
+        Assert(action?.Tool == "web_search", "fenced tool");
+    }),
+    ("protocol handles action object variant", () =>
+    {
+        var action = Protocol.ParseAction("""{"action":{"name":"ssh_exec","arguments":{"host":"box","command":"uptime"}}}""");
+        Assert(action?.Tool == "ssh_exec", "nested tool");
+        Assert(action!.Args.GetProperty("host").GetString() == "box", "nested args");
+    }),
+    ("protocol rejects invalid output", () =>
+    {
+        Assert(Protocol.ParseAction("I will just do it.") is null, "plain prose is invalid");
+    }),
+    ("agent runs a tool then reviews until clean", () =>
+    {
+        var seen = new List<string>();
+        var llm = new FakeLlm(new[]
+        {
+            """{"tool":"echo","args":{"text":"hello"}}""",
+            """{"final":"draft answer"}""",
+            """{"issues":["missing detail"],"revised_draft":"better answer"}""",
+            """{"issues":[]}""",
+        });
+        var registry = new ToolRegistry();
+        registry.Add(new Tool(
+            "echo",
+            "Echo text.",
+            new Dictionary<string, string> { ["text"] = "str" },
+            args => { var text = args.RequireString("text"); seen.Add(text); return "echo: " + text; }));
+        var ui = new FakeUi();
+        var agent = new Agent(llm, registry, ui, maxReviewRounds: 3);
+        var result = agent.Run("say hello");
+        Assert(seen.SequenceEqual(new[] { "hello" }), "tool was called");
+        Assert(result == "better answer", "final answer was revised");
+        Assert(ui.Issues.Count == 1, "one review round with issues");
+    }),
+    ("agent stops at the review limit", () =>
+    {
+        var llm = new FakeLlm(new[]
+        {
+            """{"final":"draft"}""",
+            """{"issues":["a"],"revised_draft":"draft a"}""",
+            """{"issues":["b"],"revised_draft":"draft b"}""",
+        });
+        var agent = new Agent(llm, new ToolRegistry(), new FakeUi(), maxReviewRounds: 2);
+        Assert(agent.Run("task") == "draft b", "last draft is returned");
+    }),
+    ("hardware recommendation for 8 GB GPU", () =>
+    {
+        var hw = new Hardware("Linux", "x86_64", "CPU", 8, 32, Gpu: "GPU", VramGb: 8);
+        Assert(HardwareDetector.RecommendModel(hw).Name == "qwen2.5-coder:7b", "7b for 8 GB VRAM");
+    }),
+    ("hardware recommendation for 64 GB unified memory", () =>
+    {
+        var hw = new Hardware("macOS", "arm64", "Apple M4", 12, 64, Gpu: "Metal", UnifiedMemory: true);
+        Assert(HardwareDetector.RecommendModel(hw).Name == "qwen2.5-coder:32b", "32b for 64 GB unified");
+    }),
+    ("hardware recommendation for small CPU-only machine", () =>
+    {
+        var hw = new Hardware("Linux", "x86_64", "CPU", 4, 8);
+        Assert(HardwareDetector.RecommendModel(hw).Name == "qwen2.5-coder:3b", "3b for 8 GB CPU-only");
+    }),
+    ("file tools write, read and edit", () =>
+    {
+        var root = Path.Combine(Path.GetTempPath(), "codeloop-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var tools = FileTools.Build(root).ToDictionary(tool => tool.Name);
+            Invoke(tools["write_file"], new { path = "src/a.txt", content = "hello" });
+            var content = Invoke(tools["read_file"], new { path = "src/a.txt" });
+            Assert(content.Contains("hello"), "read content");
+            Invoke(tools["edit_file"], new { path = "src/a.txt", old = "hello", @new = "bye" });
+            Assert(File.ReadAllText(Path.Combine(root, "src", "a.txt")) == "bye", "edited content");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }),
+};
+
+var failed = 0;
+foreach (var (name, body) in tests)
+{
+    try
+    {
+        body();
+        Console.WriteLine($"ok   {name}");
+    }
+    catch (Exception ex)
+    {
+        failed++;
+        Console.WriteLine($"FAIL {name}: {ex.Message}");
+    }
+}
+
+Console.WriteLine($"{tests.Count - failed}/{tests.Count} tests passed");
+return failed == 0 ? 0 : 1;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition)
+        throw new Exception(message);
+}
+
+static string Invoke(Tool tool, object args)
+{
+    using var document = JsonDocument.Parse(JsonSerializer.Serialize(args));
+    return tool.Run(new ToolArgs(document.RootElement.Clone()));
+}
+
+sealed class FakeLlm : ILlm
+{
+    private readonly Queue<string> _replies;
+
+    public FakeLlm(IEnumerable<string> replies) => _replies = new Queue<string>(replies);
+
+    public string Chat(IReadOnlyList<ChatMessage> messages) => _replies.Dequeue();
+}
+
+sealed class FakeUi : IAgentUi
+{
+    public List<IReadOnlyList<string>> Issues { get; } = new();
+
+    public T Status<T>(string text, Func<T> action) => action();
+
+    public void Warn(string text) { }
+
+    public void ToolCall(string name, JsonElement args) { }
+
+    public void Observation(string text) { }
+
+    public bool Confirm(string question) => true;
+
+    public void ReviewIssues(int round, IReadOnlyList<string> issues) => Issues.Add(issues);
+
+    public void ReviewClean(int round) { }
+
+    public void ReviewCapped(int rounds) { }
+}

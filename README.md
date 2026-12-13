@@ -1,0 +1,211 @@
+# CodeLoop
+
+A local AI agent for coding, computers, SSH and the web - powered by [Ollama](https://ollama.com), written in C#.
+
+CodeLoop runs on your machine, talks to a local Ollama model, and can actually do things:
+run commands, read and edit files, log into remote machines over SSH, copy files between
+computers, search the web, drive a browser, and talk to serial hardware. Before it sends you
+an answer it reviews its own draft, fixes the problems it finds, and repeats until the review
+is clean.
+
+It is a .NET app that ships as a self-contained executable for **Windows, macOS and Linux**.
+
+## Features
+
+- **Local models via Ollama** - no cloud API keys required.
+- **Hardware-aware setup** - detects CPU, RAM, GPU/VRAM (NVIDIA, AMD, Apple Silicon) and picks
+  the best Qwen2.5-Coder model that fits. Installs Ollama for you if it is missing.
+- **Automatic SSH setup** - `codeloop setup` creates `~/.ssh`, generates an Ed25519 key if you
+  have none, writes a starter SSH config, loads the key into ssh-agent when possible, copies
+  the public key to your clipboard, and can install it on a remote host.
+- **Coding tools** - read, write, edit, list and delete files; run shell commands.
+- **SSH** - run commands remotely and upload/download files with SFTP. Hosts can be
+  `~/.ssh/config` aliases, `user@host` or `host:port`.
+- **Web** - DuckDuckGo search and readable web-page fetching.
+- **Browser automation** - open pages, click, type, wait, take screenshots (Playwright).
+- **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
+- **Self-review loop** - a strict reviewer pass checks the final answer against the task and
+  the tool observations, lists concrete issues, and forces fixes before the message is shown.
+- **Cross-platform** - Windows, macOS and Linux, with self-contained archives in Releases.
+
+## Requirements
+
+- [Ollama](https://ollama.com) - `codeloop setup` installs it if missing
+- A model, for example `qwen2.5-coder:7b` - setup pulls the best one for your hardware
+- .NET 10 SDK only if you build from source
+
+## Install
+
+### Prebuilt executable (recommended)
+
+Download the archive for your OS from the **Releases** section of this repository:
+
+| Platform | Asset |
+|---|---|
+| Windows x86_64 | `codeloop-windows-x86_64.zip` |
+| macOS (Apple Silicon) | `codeloop-macos-arm64.tar.gz` |
+| Linux x86_64 | `codeloop-linux-x86_64.tar.gz` |
+
+Extract it and run `codeloop` (`codeloop.exe` on Windows), then:
+
+```bash
+codeloop setup
+```
+
+`setup` prepares SSH, installs Ollama if necessary, starts it, checks your hardware, pulls the
+best model and saves the configuration.
+
+### From source
+
+```bash
+git clone https://github.com/UsualGothubGeek92735/codeloop
+cd codeloop
+dotnet build src/CodeLoop/CodeLoop.csproj
+dotnet run --project src/CodeLoop/CodeLoop.csproj -- setup
+```
+
+## Quick start
+
+```bash
+codeloop setup      # SSH + Ollama + best model for this machine
+codeloop            # interactive session
+codeloop "create a C# script that renames every .jpg to .png and run it"
+```
+
+One-shot tasks can also be scripted:
+
+```bash
+codeloop --yes "run the test suite and fix any failures"
+```
+
+`--yes` auto-approves prompts and dangerous tools. Without it, CodeLoop asks before running
+shell commands, SSH commands, file uploads, hardware writes and deletions.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `codeloop` | Interactive chat/agent session |
+| `codeloop "<task>"` | Run one task and exit |
+| `codeloop setup` | Set up SSH, install/start Ollama, pull the best model, save config |
+| `codeloop doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
+| `codeloop models` | List installed Ollama models |
+| `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
+| `codeloop browser-install` | Download Chromium for browser automation |
+
+In the interactive session: `/help`, `/models`, `/model <name>`, `/clear`, `/exit`.
+
+## Tools the agent can use
+
+| Tool | Purpose |
+|---|---|
+| `run_shell` | Run a command on this computer |
+| `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `delete_path` | Work with files |
+| `ssh_exec` | Run a command on a remote computer |
+| `ssh_send_file`, `ssh_download_file` | Copy files between computers over SFTP |
+| `web_search`, `web_fetch` | Search the web and read pages |
+| `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a Chromium browser |
+| `serial_list`, `serial_send` | Talk to hardware over serial |
+
+## SSH setup
+
+`codeloop setup` (and `codeloop ssh-setup`) will:
+
+1. create `~/.ssh` with the right permissions,
+2. generate `~/.ssh/id_ed25519` with `ssh-keygen` if no key exists,
+3. create a starter `~/.ssh/config` if you do not have one,
+4. start/use ssh-agent and add the key when the platform allows it,
+5. print and copy your public key,
+6. with `codeloop ssh-setup user@host`, install the key on that host using `ssh-copy-id`.
+
+CodeLoop reads your normal `~/.ssh/config` for host aliases:
+
+```
+Host myserver
+    HostName 192.168.1.50
+    User alice
+    Port 22
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+Then ask: *"ssh into myserver and show me the disk usage"*.
+
+For password auth, set the password in an environment variable (it is never put in the model
+context):
+
+```bash
+export CODELOOP_SSH_PASSWORD="..."
+```
+
+Hosts can also be given directly: `alice@192.168.1.50:2222`.
+
+## Configuration
+
+`~/.config/codeloop/config.json` (Linux/macOS) or `%APPDATA%\codeloop\config.json` (Windows):
+
+```json
+{
+  "model": "qwen2.5-coder:7b",
+  "ollamaUrl": "http://localhost:11434",
+  "maxSteps": 40,
+  "maxReviewRounds": 3,
+  "temperature": 0.2,
+  "autoApprove": false,
+  "browserHeadless": true
+}
+```
+
+Environment overrides: `OLLAMA_HOST`, `CODELOOP_MODEL`, `CODELOOP_CONFIG_DIR`,
+`CODELOOP_SSH_PASSWORD`.
+
+## How the self-review loop works
+
+1. The model proposes a tool call or a final answer as JSON.
+2. Tool results are fed back as observations until the task is done.
+3. Before the final answer is shown, a reviewer prompt checks it against the original task
+   and the whole transcript: unverified claims, unfinished work, broken code, wrong paths,
+   contradictions, unsafe actions.
+4. If the reviewer lists issues, CodeLoop fixes the draft and reviews it again.
+5. The loop stops when the reviewer returns no issues (or at `maxReviewRounds`).
+
+The review passes are visible in the terminal, so you can watch what it caught.
+
+## Safety
+
+CodeLoop runs with your user permissions. Dangerous tools require confirmation unless you
+pass `--yes`. It does not sandbox commands. Review what the agent does, especially on remote
+machines - SSH commands run with the remote user's permissions. SSH host keys are accepted
+trust-on-first-use; manage `known_hosts` yourself for strict verification.
+
+## Development
+
+```bash
+dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj
+```
+
+Layout:
+
+```
+src/CodeLoop/
+  Agent.cs        # step loop + self-review
+  Protocol.cs     # JSON action parsing
+  OllamaClient.cs # Ollama HTTP client
+  Hardware.cs     # hardware detection + model recommendation
+  SshSetup.cs     # automatic SSH key/config/agent setup
+  Bootstrap.cs    # Ollama install/start/pull + setup flow
+  Cli.cs          # commands, REPL, doctor
+  Tools/          # shell, files, ssh, web, browser, serial
+```
+
+## Releases
+
+`.github/workflows/release.yml` runs on every push to `main`:
+
+1. runs the C# test suite,
+2. publishes self-contained apps for Windows x64, macOS arm64 and Linux x64,
+3. packages each publish folder as a `.zip`/`.tar.gz`,
+4. publishes a new GitHub release (`v<run number>`) with all archives attached.
+
+## License
+
+MIT
