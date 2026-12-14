@@ -9,6 +9,7 @@ CodeLoop - a self-reviewing local AI coding agent powered by Ollama.
 
 Usage:
   codeloop                         interactive session
+  codeloop launch                  check Ollama and the model, then open the AI app
   codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
@@ -55,7 +56,7 @@ Interactive commands:
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -196,6 +197,8 @@ Interactive commands:
             }
             case "manage":
                 return Manage(ui);
+            case "launch":
+                return Launch(config, ui, workdir, assumeYes);
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
@@ -237,18 +240,7 @@ Interactive commands:
         if (!EnsureReady(config, ui, interactive, assumeYes))
             return 1;
 
-        var llm = new OllamaClient(config.Model, config.OllamaUrl, config.Temperature, config.NumCtx);
-        var registry = ToolSetup.BuildRegistry(workdir, config.BrowserHeadless);
-        var agent = new Agent(
-            llm,
-            registry,
-            ui,
-            config.MaxSteps,
-            config.MaxReviewRounds,
-            config.AutoApprove,
-            policy: policy,
-            audit: audit,
-            projectInstructions: ProjectInstructions.Load(workdir));
+        var (llm, agent) = BuildRuntime(config, ui, workdir, policy, audit);
 
         if (!interactive)
         {
@@ -312,32 +304,92 @@ Interactive commands:
         {
             var hardware = HardwareDetector.Detect();
             var recommended = HardwareDetector.RecommendModel(hardware);
-            ui.Warn($"Model {config.Model} is not installed.");
-            if ((interactive || assumeYes) &&
-                (assumeYes || ui.Confirm($"Pull {recommended.Name} now? ({recommended.Params}, ~{recommended.DownloadGb} GB)")))
+            ui.Warn($"Configured model is not installed: {config.Model}");
+
+            var fallback = models.Contains(recommended.Name)
+                ? recommended.Name
+                : models.FirstOrDefault(name => name.Contains("coder", StringComparison.OrdinalIgnoreCase))
+                  ?? models.FirstOrDefault();
+
+            if (fallback is null &&
+                (interactive || assumeYes) &&
+                (assumeYes || ui.Confirm(
+                    $"Download {recommended.Name} now? ({recommended.Params}, ~{recommended.DownloadGb} GB)")))
             {
                 if (Bootstrap.PullModel(recommended.Name, config.OllamaUrl, ui))
                 {
                     try { models = client.ListModels(); }
                     catch (LlmException) { /* keep the old list */ }
+                    fallback = models.Contains(recommended.Name)
+                        ? recommended.Name
+                        : models.FirstOrDefault();
                 }
             }
-            if (!models.Contains(config.Model) && models.Contains(recommended.Name))
+
+            if (fallback is null)
             {
-                config.Model = recommended.Name;
-                ui.Info($"Using {recommended.Name}.");
-            }
-            if (!models.Contains(config.Model))
-            {
-                ui.Error($"No usable model. Run `codeloop setup` or: ollama pull {recommended.Name}");
+                ui.Error($"No model is installed. Run `codeloop setup` or: ollama pull {recommended.Name}");
                 return false;
             }
+
+            config.Model = fallback;
+            ui.Info($"Using installed model: {fallback}");
+        }
+        else
+        {
+            ui.Success($"Model ready: {config.Model}");
         }
 
         var warning = HardwareDetector.FitWarning(HardwareDetector.Detect(), config.Model, suggestUpgrade: false);
         if (warning is not null)
             ui.Warn(warning);
         return true;
+    }
+
+    private static (OllamaClient Llm, Agent Agent) BuildRuntime(
+        Config config,
+        Ui ui,
+        string workdir,
+        PermissionPolicy policy,
+        AuditLog audit)
+    {
+        var llm = new OllamaClient(config.Model, config.OllamaUrl, config.Temperature, config.NumCtx);
+        var registry = ToolSetup.BuildRegistry(workdir, config.BrowserHeadless);
+        var agent = new Agent(
+            llm,
+            registry,
+            ui,
+            config.MaxSteps,
+            config.MaxReviewRounds,
+            config.AutoApprove,
+            policy: policy,
+            audit: audit,
+            projectInstructions: ProjectInstructions.Load(workdir));
+        return (llm, agent);
+    }
+
+    private static int Launch(Config config, Ui ui, string workdir, bool assumeYes)
+    {
+        ui.Panel("CodeLoop launcher", "Checking Ollama and the model before starting the app.");
+        if (!EnsureReady(config, ui, interactive: true, assumeYes))
+        {
+            ui.Info("Press enter to close...");
+            Console.ReadLine();
+            return 1;
+        }
+
+        ui.Success("Everything is ready. Opening CodeLoop...");
+        Thread.Sleep(300);
+        if (!Console.IsOutputRedirected)
+        {
+            try { Console.Clear(); } catch (IOException) { /* ignore */ }
+        }
+
+        var permissions = PermissionsStore.Load();
+        var policy = new PermissionPolicy(permissions, workdir);
+        var audit = new AuditLog();
+        var (llm, agent) = BuildRuntime(config, ui, workdir, policy, audit);
+        return Repl(config, ui, agent, llm, permissions, audit, workdir);
     }
 
     private static int Repl(

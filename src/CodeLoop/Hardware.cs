@@ -124,7 +124,11 @@ public static class HardwareDetector
         var recommended = RecommendModel(hw);
         var budget = MemoryBudgetGb(hw);
         if (spec.DownloadGb + 2.5 > budget)
-            return $"{model} may not fit your hardware (budget ~{budget:F1} GB). Recommended: {recommended.Name}.";
+        {
+            return recommended.Name == model
+                ? $"{model} is the smallest model in the catalog but may be slow on this hardware ({budget:F1} GB memory budget)."
+                : $"{model} may not fit your hardware (budget ~{budget:F1} GB). Recommended: {recommended.Name}.";
+        }
         if (suggestUpgrade && spec.Quality < recommended.Quality)
             return $"Your hardware can run {recommended.Name} for better results (currently {model}). Run `codeloop setup` to switch.";
         return null;

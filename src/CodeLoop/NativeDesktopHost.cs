@@ -90,7 +90,7 @@ public static class NativeDesktopHost
         if (!File.Exists(launcher))
             launcher = Environment.ProcessPath ?? "codeloop";
 
-        var command = "exec \"" + launcher.Replace("\"", "\\\"") + "\"";
+        var command = "exec \"" + launcher.Replace("\"", "\\\"") + "\" launch";
         var arguments = new[] { "/bin/sh", "-c", command };
         var pointers = arguments
             .Select(argument => Marshal.StringToCoTaskMemUTF8(argument))

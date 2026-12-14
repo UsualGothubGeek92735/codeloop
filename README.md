@@ -24,8 +24,8 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Web** - DuckDuckGo search and readable web-page fetching.
 - **Browser automation** - open pages, click, type, wait, take screenshots, using your
   installed Chrome/Edge/Chromium through the DevTools protocol (no browser download).
-- **Desktop app** - `codeloop --desktop` opens a modern local UI in its own app window:
-  streaming tool activity, self-review cards, approval dialogs, permissions and audit panels.
+- **Desktop app** - `codeloop --desktop` opens the app in its own window (native on Linux,
+  no browser). The launcher checks Ollama and the model first, then opens the AI app.
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
@@ -98,7 +98,8 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 | Command | What it does |
 |---|---|
 | `codeloop` | Interactive chat/agent session |
-| `codeloop --desktop` | Open the desktop app (local window UI) |
+| `codeloop launch` | Check Ollama and the model, then open the AI app |
+| `codeloop --desktop` | Open the desktop app (native window on Linux) |
 | `codeloop "<task>"` | Run one task and exit |
 | `codeloop setup` | Set up SSH, install/start Ollama, pull the best model, save config |
 | `codeloop doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
@@ -120,9 +121,13 @@ server without opening a window, and `--headful` shows the browser used by brows
 `codeloop --desktop` opens CodeLoop in its own window:
 
 - **Linux**: a native GTK window with the CodeLoop terminal UI inside it - no browser and no
-  web page involved.
+  web page involved. It runs `codeloop launch`, which checks Ollama and the model first.
 - **Other platforms**: a local server on `127.0.0.1` opened as a chromeless app window in your
   installed Chromium-based browser (falling back to the default browser).
+
+The launcher checks the Ollama server and the model before opening the app. If the
+configured model is installed it goes straight in; if another model is installed it uses
+that one; if none are installed it offers to download the best model for your hardware.
 
 It gives you:
 
