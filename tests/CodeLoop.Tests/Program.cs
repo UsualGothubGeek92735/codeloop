@@ -182,6 +182,53 @@ var tests = new List<(string Name, Action Body)>
                 File.Delete(path);
         }
     }),
+    ("installation repair, idempotency and delete", () =>
+    {
+        var root = Path.Combine(Path.GetTempPath(), "codeloop-install-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var source = Path.Combine(root, "source");
+            Directory.CreateDirectory(source);
+            File.WriteAllText(Path.Combine(source, "codeloop.dll"), "fake");
+            var installation = new Installation(
+                installDir: Path.Combine(root, "install"),
+                binDir: Path.Combine(root, "bin"),
+                applicationsDir: Path.Combine(root, "applications"),
+                desktopDir: Path.Combine(root, "desktop"),
+                iconPath: Path.Combine(root, "icons", "codeloop.svg"),
+                configDir: Path.Combine(root, "config"),
+                home: root,
+                sourceDir: source);
+
+            installation.Repair();
+            Assert(File.Exists(installation.LauncherPath), "launcher created");
+            Assert(File.Exists(installation.DesktopLauncherPath), "desktop launcher created");
+            Assert(File.Exists(installation.DesktopShortcutPath), "desktop shortcut created");
+            Assert(File.Exists(installation.IconPath), "icon created");
+            Assert(File.Exists(Path.Combine(installation.InstallDir, "codeloop.dll")), "app files installed");
+            var entry = File.ReadAllText(installation.DesktopShortcutPath);
+            Assert(entry.Contains("Terminal=false"), "desktop launches the GUI");
+            Assert(entry.Contains(installation.DesktopLauncherPath), "desktop entry points at the desktop launcher");
+            if (!OperatingSystem.IsWindows())
+                Assert((File.GetUnixFileMode(installation.LauncherPath) & UnixFileMode.UserExecute) != 0, "launcher is executable");
+
+            installation.Repair(); // must be idempotent
+
+            installation.Delete();
+            Assert(!File.Exists(installation.LauncherPath), "launcher removed");
+            Assert(!Directory.Exists(installation.InstallDir), "install removed");
+            Assert(Directory.Exists(installation.ConfigDir), "config kept by default");
+
+            installation.Delete(purgeConfig: true);
+            Assert(!Directory.Exists(installation.ConfigDir), "config purged");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }),
 };
 
 var failed = 0;

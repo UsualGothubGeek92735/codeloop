@@ -16,6 +16,7 @@ Usage:
   codeloop models                  list installed Ollama models
   codeloop permissions [profile]   show permissions or apply a profile (readonly, safe, standard, full)
   codeloop audit [count]           show recent tool calls from the audit log
+  codeloop manage                  update, repair or delete the installation
   codeloop ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
   codeloop browser-install         check for a browser used by browser automation
 
@@ -54,7 +55,7 @@ Interactive commands:
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -193,6 +194,8 @@ Interactive commands:
                 ui.Info($"Audit log: {audit.Path}");
                 return 0;
             }
+            case "manage":
+                return Manage(ui);
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
@@ -482,6 +485,42 @@ Interactive commands:
         ui.Info($"Working directory: {workdir}");
         ui.Info($".NET runtime: {RuntimeInformation.FrameworkDescription}");
         return 0;
+    }
+
+    private static int Manage(Ui ui)
+    {
+        var installation = Installation.Current();
+        while (true)
+        {
+            ui.Panel(
+                "CodeLoop management",
+                $"install: {installation.InstallDir}{Environment.NewLine}" +
+                $"config:  {installation.ConfigDir}{Environment.NewLine}{Environment.NewLine}" +
+                $"1) Update{Environment.NewLine}" +
+                $"2) Repair / patch{Environment.NewLine}" +
+                $"3) Delete{Environment.NewLine}" +
+                $"0) Exit");
+            Console.Write("choice> ");
+            var choice = Console.ReadLine()?.Trim();
+            switch (choice)
+            {
+                case "1":
+                    ui.Info(installation.Update());
+                    break;
+                case "2":
+                    ui.Info(installation.Repair());
+                    break;
+                case "3":
+                    if (!ui.Confirm("Delete the CodeLoop installation?"))
+                        break;
+                    var purge = ui.Confirm("Also delete settings and permissions?");
+                    ui.Info(installation.Delete(purge));
+                    return 0;
+                case "0":
+                case null:
+                    return 0;
+            }
+        }
     }
 
     private static int BrowserCheck(Ui ui)

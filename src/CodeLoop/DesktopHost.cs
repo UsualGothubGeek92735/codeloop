@@ -79,6 +79,20 @@ public static class DesktopHost
 
         app.MapGet("/api/status", () => Results.Json(BuildStatus(session)));
         app.MapGet("/api/ssh", () => Results.Json(new { status = SshSetup.StatusReport() }));
+        app.MapPost("/api/manage/update", () =>
+            Results.Json(new { ok = true, message = Installation.Current().Update() }));
+        app.MapPost("/api/manage/repair", () =>
+            Results.Json(new { ok = true, message = Installation.Current().Repair() }));
+        app.MapPost("/api/manage/delete", (bool? purge, IHostApplicationLifetime lifetime) =>
+        {
+            var message = Installation.Current().Delete(purge ?? false);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2000);
+                lifetime.StopApplication();
+            });
+            return Results.Json(new { ok = true, message });
+        });
         app.MapGet("/api/permissions", () =>
         {
             var permissions = PermissionsStore.Load();
@@ -186,6 +200,7 @@ public static class DesktopHost
             hardwareEnabled = permissions.Hardware,
             permissionsPath = PermissionsStore.Path,
             workdir = session.Workdir,
+            installDir = Installation.Current().InstallDir,
             auditCount = new AuditLog().Count(),
             hardwareInfo = HardwareDetector.Describe(hardware),
             recommendedModel = HardwareDetector.RecommendModel(hardware).Name,

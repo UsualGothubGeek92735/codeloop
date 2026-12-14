@@ -30,6 +30,8 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
   [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion).
+- **App management** - update from source, repair launchers/shortcuts, or uninstall CodeLoop
+  from its own menu (`codeloop manage` or the desktop app's Manage panel).
 - **Audit log** - every tool call is recorded with its decision and result preview.
 - **Project-aware** - reads `CODELOOP.md` or `AGENTS.md` from the working directory and follows it.
 - **Self-review loop** - a strict reviewer pass checks the final answer against the task and
@@ -103,6 +105,7 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 | `codeloop models` | List installed Ollama models |
 | `codeloop permissions [profile]` | Show the permission policy or apply `readonly`, `safe`, `standard`, `full` |
 | `codeloop audit [count]` | Show recent tool calls from the audit log |
+| `codeloop manage` | Update, repair/patch or delete the installation |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
 | `codeloop browser-install` | Check the browser used for automation |
 
@@ -121,8 +124,13 @@ gives you:
 - a chat view with live tool calls, observations and self-review rounds,
 - approval dialogs before dangerous actions,
 - permission and audit-log panels,
+- an SSH status panel,
+- a **Manage app** panel with Update, Repair/patch and Delete actions,
 - a quit button that stops the local server, plus `--desktop-port` / `--no-browser` for
   scripted or remote use.
+
+Delete removes the app, launchers and desktop shortcut but keeps your settings and
+permission policy; use the terminal `codeloop manage` menu if you want to purge them too.
 
 The UI is served by ASP.NET Core (part of the .NET shared framework) and talks to the same
 agent engine as the terminal app.
@@ -273,6 +281,7 @@ src/CodeLoop/
   Bootstrap.cs    # Ollama install/start/pull + setup flow
   Cli.cs          # commands, REPL, doctor
   DesktopHost.cs  # local desktop UI server + streaming API
+  Installation.cs # update / repair / delete the local installation
   wwwroot/        # desktop UI (HTML/CSS/JS, served locally)
   SearchTools.cs  # regex code search
   Tools/          # shell, files, ssh, web, browser, serial

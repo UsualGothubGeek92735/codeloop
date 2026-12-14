@@ -309,6 +309,7 @@
   }
   .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
   .modal-actions .ghost { width: auto; }
+  .manage-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
   .primary {
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
     color: #041018; border: none; border-radius: 10px; padding: 9px 18px;
@@ -398,6 +399,10 @@
 
     <div class="spacer"></div>
     <div class="version" id="version"></div>
+    <button class="ghost" id="manage-app">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.7-2.7 2.2-2.8z"/></svg>
+      Manage app
+    </button>
     <button class="ghost danger" id="quit">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
       Quit CodeLoop
@@ -456,6 +461,7 @@ const thinkingText = $('thinking-text');
 
 let busy = false;
 let lastToolCard = null;
+let appStatus = null;
 
 bind();
 refreshStatus();
@@ -474,6 +480,7 @@ function bind() {
   $('show-perms').onclick = showPermissions;
   $('show-audit').onclick = showAudit;
   $('show-ssh').onclick = showSsh;
+  $('manage-app').onclick = showManage;
   $('quit').onclick = quitApp;
   document.querySelectorAll('.suggestion').forEach((button) => {
     button.onclick = () => {
@@ -489,6 +496,7 @@ async function refreshStatus() {
     const response = await fetch('/api/status');
     if (!response.ok) throw new Error('status unavailable');
     const status = await response.json();
+    appStatus = status;
     $('model').textContent = status.model;
     $('profile').textContent = status.profile;
     $('workdir').textContent = shorten(status.workdir, 36);
@@ -777,6 +785,52 @@ async function showSsh() {
       </p>`);
   } catch (error) {
     showModal('SSH status', `<div class="empty">${escapeHtml(error.message)}</div>`);
+  }
+}
+
+function showManage() {
+  showModal('Manage CodeLoop', `
+    <p class="summary" style="margin-bottom:14px">Install: ${escapeHtml(appStatus?.installDir || 'unknown')}</p>
+    <div class="manage-actions">
+      <button class="primary" id="manage-update">Update</button>
+      <button class="ghost" id="manage-repair">Repair / patch</button>
+      <button class="ghost" id="manage-delete" style="color:var(--red);border-color:rgba(248,113,113,.3)">Delete</button>
+    </div>
+    <pre class="summary" id="manage-result">Choose an action.</pre>`);
+  $('manage-update').onclick = () => runManage('update');
+  $('manage-repair').onclick = () => runManage('repair');
+  $('manage-delete').onclick = () => runManage('delete');
+}
+
+async function runManage(action) {
+  if (action === 'delete') {
+    const confirmed = await askConfirm(
+      'Delete CodeLoop?',
+      'This removes the app, launchers and desktop shortcut. Your settings are kept unless you purge them.');
+    if (!confirmed) {
+      showManage();
+      return;
+    }
+    showManage();
+  }
+
+  const result = $('manage-result');
+  result.textContent = action === 'update'
+    ? 'Updating… this can take a minute.'
+    : action === 'delete' ? 'Removing…' : 'Repairing…';
+  try {
+    const response = await fetch(
+      '/api/manage/' + action + (action === 'delete' ? '?purge=false' : ''),
+      { method: 'POST' });
+    const data = await response.json();
+    result.textContent = data.message || data.error || 'Done.';
+    if (action === 'delete' && data.ok) {
+      setTimeout(() => {
+        document.body.innerHTML = '<div class="bye">CodeLoop has been removed. You can close this window.</div>';
+      }, 2500);
+    }
+  } catch (error) {
+    result.textContent = 'Failed: ' + error.message;
   }
 }
 
