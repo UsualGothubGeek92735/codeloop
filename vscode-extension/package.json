@@ -10,7 +10,7 @@
     "url": "https://github.com/UsualGothubGeek92735/codeloop"
   },
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.49.0"
   },
   "categories": ["AI", "Other"],
   "keywords": ["ai", "agent", "ollama", "coding", "ssh"],

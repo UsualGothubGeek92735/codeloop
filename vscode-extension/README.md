@@ -15,6 +15,7 @@ local AI coding agent powered by Ollama.
 
 ## Requirements
 
+- VS Code **1.49 or newer** (the extension only uses APIs available since 1.49)
 - CodeLoop installed and available as `codeloop` (or set `codeloop.executable`)
 - Ollama running locally with a model installed (`codeloop setup`)
 
