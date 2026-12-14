@@ -226,7 +226,11 @@ Interactive commands:
         }
 
         if (desktop)
+        {
+            if (NativeDesktopHost.TryRun(workdir))
+                return 0;
             return DesktopHost.Run(config, workdir, assumeYes, openBrowser: !noBrowser, port: desktopPort);
+        }
 
         var task = string.Join(" ", taskParts).Trim();
         var interactive = task.Length == 0;
@@ -384,6 +388,7 @@ Interactive commands:
                         "/model <name>  switch model for this session\n" +
                         "/permissions   show the active permission policy\n" +
                         "/audit         show recent tool calls\n" +
+                        "/manage        update, repair or delete the app\n" +
                         "/clear         clear the screen\n" +
                         "/exit          quit",
                         ConsoleColor.Cyan);
@@ -402,6 +407,9 @@ Interactive commands:
                 case "/permissions":
                     ui.Panel("Permissions", permissions.Summary());
                     ui.Info($"Permissions file: {PermissionsStore.Path}");
+                    continue;
+                case "/manage":
+                    Manage(ui);
                     continue;
                 case "/audit":
                 {

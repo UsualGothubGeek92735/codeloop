@@ -117,20 +117,23 @@ server without opening a window, and `--headful` shows the browser used by brows
 
 ## Desktop app
 
-`codeloop --desktop` starts a local server on `127.0.0.1` and opens the UI in a chromeless app
-window using your installed Chromium-based browser (falling back to the default browser). It
-gives you:
+`codeloop --desktop` opens CodeLoop in its own window:
 
-- a chat view with live tool calls, observations and self-review rounds,
-- approval dialogs before dangerous actions,
-- permission and audit-log panels,
-- an SSH status panel,
-- a **Manage app** panel with Update, Repair/patch and Delete actions,
-- a quit button that stops the local server, plus `--desktop-port` / `--no-browser` for
-  scripted or remote use.
+- **Linux**: a native GTK window with the CodeLoop terminal UI inside it - no browser and no
+  web page involved.
+- **Other platforms**: a local server on `127.0.0.1` opened as a chromeless app window in your
+  installed Chromium-based browser (falling back to the default browser).
 
-Delete removes the app, launchers and desktop shortcut but keeps your settings and
-permission policy; use the terminal `codeloop manage` menu if you want to purge them too.
+It gives you:
+
+- the full agent chat with tool calls, observations and self-review rounds,
+- approval prompts before dangerous actions,
+- permission and audit-log views (`/permissions`, `/audit`),
+- app management (`/manage`) for update, repair and delete,
+- a quit button or `/exit` that stops the app, plus `--desktop-port` / `--no-browser` for the
+  local-server mode.
+
+The desktop shortcut installed on this machine launches it directly.
 
 The UI is served by ASP.NET Core (part of the .NET shared framework) and talks to the same
 agent engine as the terminal app.
