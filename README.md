@@ -19,6 +19,18 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
   have none, writes a starter SSH config, loads the key into ssh-agent when possible, copies
   the public key to your clipboard, and can install it on a remote host.
 - **Coding tools** - read, write, edit, list and delete files; run shell commands; grep the codebase.
+- **Visible reasoning** - each step shows the agent's thought before it acts.
+- **Risk-based approvals** - SSH commands and file transfers are not blanket-confirmed;
+  ordinary commands run directly and only risky ones (deletes, sudo, disk writes, package
+  installs, service changes, ...) ask for approval.
+- **Error recovery** - failed tools feed the error and a repair hint back to the agent, and
+  the self-review rejects answers that claim work which was never verified.
+- **Background jobs** - start a task that keeps running after the app closes, then inspect
+  its log and result later (`codeloop bg`, `codeloop jobs`).
+- **Editor integration** - files the AI writes open in VS Code (or another detected editor);
+  setup offers to install VS Code when none is present.
+- **VS Code extension** - chat panel, terminal, background-jobs view and permission commands,
+  packaged as a `.vsix` in every release.
 - **SSH** - run commands remotely and upload/download files with SCP. Hosts can be
   `~/.ssh/config` aliases, `user@host` or `host:port`.
 - **Web** - DuckDuckGo search and readable web-page fetching.
@@ -90,8 +102,9 @@ One-shot tasks can also be scripted:
 codeloop --yes "run the test suite and fix any failures"
 ```
 
-`--yes` auto-approves prompts and dangerous tools. Without it, CodeLoop asks before running
-shell commands, SSH commands, file uploads, hardware writes and deletions.
+`--yes` auto-approves prompts and risky actions. Without it, normal shell and SSH commands
+run directly; risky commands (deletes, `sudo`, package installs, disk writes, service changes,
+...) ask for approval, as do hardware writes and explicit file deletions.
 
 ## Commands
 
@@ -107,11 +120,13 @@ shell commands, SSH commands, file uploads, hardware writes and deletions.
 | `codeloop permissions [profile]` | Show the permission policy or apply `readonly`, `safe`, `standard`, `full` |
 | `codeloop audit [count]` | Show recent tool calls from the audit log |
 | `codeloop manage` | Update, repair/patch or delete the installation |
+| `codeloop bg "<task>"` | Run a task in the background (survives app exit) |
+| `codeloop jobs [id]` | List background jobs or show one job's log and result |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
 | `codeloop browser-install` | Check the browser used for automation |
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
-`/clear`, `/exit`.
+`/manage`, `/bg <task>`, `/jobs`, `/clear`, `/exit`.
 
 Desktop options: `--desktop-port <n>` picks the local port, `--no-browser` starts the UI
 server without opening a window, and `--headful` shows the browser used by browser tools.
@@ -147,10 +162,10 @@ agent engine as the terminal app.
 
 | Tool | Purpose |
 |---|---|
-| `run_shell` | Run a command on this computer |
+| `run_shell` | Run a command on this computer (risky commands need approval) |
 | `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `delete_path` | Work with files |
 | `search_files` | Grep file contents with a regex |
-| `ssh_exec` | Run a command on a remote computer |
+| `ssh_exec` | Run a command on a remote computer (risky commands need approval) |
 | `ssh_send_file`, `ssh_download_file` | Copy files between computers over SCP |
 | `web_search`, `web_fetch` | Search the web and read pages |
 | `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a browser |
@@ -206,7 +221,8 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "maxReviewRounds": 3,
   "temperature": 0.2,
   "autoApprove": false,
-  "browserHeadless": true
+  "browserHeadless": true,
+  "openEditorOnWrite": true
 }
 ```
 
@@ -246,6 +262,39 @@ a button to launch CodeLoop.
 Every tool call is appended to `audit.jsonl` (next to the config) with its timestamp, the
 decision (`Allow`, `Confirmed`, `AutoApproved`, `Declined`, `Deny`) and a result preview.
 Use `codeloop audit [count]` or the companion app to inspect it.
+
+## Background jobs
+
+CodeLoop can keep working after you close the app:
+
+```bash
+codeloop bg "run the tests and fix every failure"
+codeloop jobs                 # list jobs
+codeloop jobs 20261214-...     # log and final answer for one job
+```
+
+`bg` starts a detached worker process that survives the app exiting, and stores the job in
+`~/.config/codeloop/jobs/`. The worker uses the same permission policy; because no user is
+attached, actions that need approval are denied unless the job was started with `--yes`.
+Inside the app you can also use `/bg <task>` and `/jobs`.
+
+## Editor integration
+
+When the AI writes or edits code, CodeLoop opens the file in your editor: VS Code (`code`),
+VSCodium, Cursor, Sublime Text, gedit, xed or Kate, whichever it finds. `codeloop setup`
+offers to install VS Code when no editor is available. Set `"openEditorOnWrite": false` in
+the config (or `CODELOOP_NO_EDITOR=1`) to disable it.
+
+## VS Code extension
+
+The `vscode-extension/` folder contains the official extension. Every release builds a
+`.vsix` and attaches it to the GitHub release:
+
+1. download `codeloop-<version>.vsix` from Releases,
+2. `code --install-extension codeloop-<version>.vsix`.
+
+It adds a CodeLoop chat panel, a terminal launcher, a background-jobs view, permission
+management and a status-bar shortcut.
 
 ## How the self-review loop works
 
@@ -298,6 +347,9 @@ src/CodeLoop/
 CodeLoop has no NuGet package dependencies: SSH uses the system OpenSSH client, browser
 automation speaks the Chrome DevTools protocol, and the desktop UI is hosted with the
 ASP.NET Core framework included in .NET.
+
+The VS Code extension lives in `vscode-extension/` and is packaged with
+`npx @vscode/vsce package --no-dependencies`.
 
 ## Releases
 

@@ -6,6 +6,7 @@ namespace CodeLoop;
 public interface IAgentUi
 {
     T Status<T>(string text, Func<T> action);
+    void Thought(string text);
     void Warn(string text);
     void ToolCall(string name, JsonElement args);
     void Observation(string text);
@@ -213,6 +214,16 @@ public sealed class Ui : IAgentUi
         Write($"  {Glyph("◆", "*")} ", ConsoleColor.Cyan);
         Write(name, ConsoleColor.Cyan);
         WriteLine($"  {rendered}", ConsoleColor.DarkGray);
+    }
+
+    public void Thought(string text)
+    {
+        var first = text.Replace("\r\n", "\n").Split('\n')[0].Trim();
+        if (first.Length == 0)
+            return;
+        if (first.Length > 200)
+            first = first[..200] + "...";
+        WriteLine($"  {Glyph("∴", "~")} {first}", ConsoleColor.DarkGray);
     }
 
     public void Observation(string text)

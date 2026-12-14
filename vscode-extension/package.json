@@ -1,0 +1,95 @@
+{
+  "name": "codeloop",
+  "displayName": "CodeLoop",
+  "description": "Local AI coding agent powered by Ollama: chat, terminal, background jobs and permissions.",
+  "version": "0.1.0",
+  "publisher": "codeloop",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UsualGothubGeek92735/codeloop"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["AI", "Other"],
+  "keywords": ["ai", "agent", "ollama", "coding", "ssh"],
+  "activationEvents": [
+    "onView:codeloop.jobsView",
+    "onCommand:codeloop.ask",
+    "onCommand:codeloop.terminal",
+    "onCommand:codeloop.background",
+    "onCommand:codeloop.jobs",
+    "onCommand:codeloop.manage"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeloop",
+          "title": "CodeLoop",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeloop": [
+        {
+          "id": "codeloop.jobsView",
+          "name": "Background jobs"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codeloop.jobsView",
+        "contents": "No background jobs yet.\n[Start a background task](command:codeloop.background)"
+      }
+    ],
+    "commands": [
+      { "command": "codeloop.ask", "title": "CodeLoop: Ask (chat panel)" },
+      { "command": "codeloop.terminal", "title": "CodeLoop: Open Terminal" },
+      { "command": "codeloop.background", "title": "CodeLoop: Run Task in Background" },
+      { "command": "codeloop.jobs", "title": "CodeLoop: Refresh Background Jobs" },
+      { "command": "codeloop.manage", "title": "CodeLoop: Manage Permissions" }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codeloop.jobs",
+          "when": "view == codeloop.jobsView",
+          "group": "navigation"
+        },
+        {
+          "command": "codeloop.background",
+          "when": "view == codeloop.jobsView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeLoop",
+      "properties": {
+        "codeloop.executable": {
+          "type": "string",
+          "default": "codeloop",
+          "description": "CodeLoop executable (or full path)."
+        },
+        "codeloop.autoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass --yes to CodeLoop tasks started from VS Code. This auto-approves risky actions."
+        },
+        "codeloop.workdir": {
+          "type": "string",
+          "default": "",
+          "description": "Working directory for CodeLoop tasks. Empty uses the first workspace folder."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  }
+}

@@ -19,6 +19,26 @@ jobs:
       - name: Run tests
         run: dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj -c Release
 
+  extension:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set extension version
+        working-directory: vscode-extension
+        run: npm version "0.1.${GITHUB_RUN_NUMBER}" --no-git-tag-version
+      - name: Package VS Code extension
+        working-directory: vscode-extension
+        run: npx --yes @vscode/vsce package --no-dependencies
+      - name: Upload extension
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeloop-vscode-extension
+          path: vscode-extension/*.vsix
+
   build:
     needs: test
     strategy:
@@ -66,7 +86,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    needs: build
+    needs: [build, extension]
     runs-on: ubuntu-latest
     steps:
       - name: Download all archives

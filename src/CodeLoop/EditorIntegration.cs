@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace CodeLoop;
+
+/// <summary>
+/// Opens files that the AI writes in the user's editor, and can install VS Code
+/// when no editor is available.
+/// </summary>
+public static class EditorIntegration
+{
+    private static string? _editor;
+    private static string? _editorName;
+
+    /// <summary>Inert until the app explicitly configures it (keeps tests and libraries side-effect free).</summary>
+    public static bool Enabled { get; private set; }
+
+    public static void Configure(bool enabled)
+    {
+        Enabled = enabled &&
+                  string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CODELOOP_NO_EDITOR"));
+        if (Enabled)
+            Detect();
+    }
+
+    public static string? Detect()
+    {
+        foreach (var name in new[] { "code", "codium", "cursor", "subl", "gedit", "xed", "kate" })
+        {
+            if (Exec.FindOnPath(name) is { } path)
+            {
+                _editor = path;
+                _editorName = name;
+                return path;
+            }
+        }
+        _editor = null;
+        _editorName = null;
+        return null;
+    }
+
+    public static void Open(string path, int line = 1)
+    {
+        if (!Enabled)
+            return;
+        if (_editor is null && Detect() is null)
+            return;
+        try
+        {
+            var psi = new ProcessStartInfo(_editor!)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            switch (_editorName)
+            {
+                case "code":
+                case "codium":
+                case "cursor":
+                    psi.ArgumentList.Add("--reuse-window");
+                    psi.ArgumentList.Add("-g");
+                    psi.ArgumentList.Add($"{path}:{line}");
+                    break;
+                case "subl":
+                    psi.ArgumentList.Add($"{path}:{line}");
+                    break;
+                default:
+                    psi.ArgumentList.Add(path);
+                    break;
+            }
+            Process.Start(psi);
+        }
+        catch
+        {
+            // Opening the editor is a convenience; never fail a tool because of it.
+        }
+    }
+
+    public static bool EnsureEditor(Ui ui, bool assumeYes)
+    {
+        if (Detect() is { } editor)
+        {
+            ui.Success($"Editor: {editor}");
+            return true;
+        }
+
+        ui.Warn("No code editor was found.");
+        if (!(assumeYes || ui.Confirm("Install Visual Studio Code now?")))
+            return false;
+        return InstallVsCode(ui);
+    }
+
+    private static bool InstallVsCode(Ui ui)
+    {
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                var architecture = RuntimeInformation.OSArchitecture == Architecture.Arm64
+                    ? "arm64"
+                    : "x64";
+                var url = $"https://update.code.visualstudio.com/latest/linux-deb-{architecture}/stable";
+                var target = Path.Combine(Path.GetTempPath(), "vscode.deb");
+                ui.Info($"Downloading VS Code ({architecture})...");
+                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+                using var response = http.GetAsync(url).GetAwaiter().GetResult();
+                response.EnsureSuccessStatusCode();
+                using (var stream = File.Create(target))
+                    response.Content.CopyToAsync(stream).GetAwaiter().GetResult();
+
+                ui.Info("Installing VS Code (sudo required)...");
+                if (Exec.Interactive("sudo", new[] { "apt-get", "install", "-y", target }) != 0)
+                {
+                    ui.Error("VS Code installation failed.");
+                    return false;
+                }
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                if (Exec.FindOnPath("brew") is null)
+                {
+                    ui.Info("Install VS Code from https://code.visualstudio.com/");
+                    return false;
+                }
+                if (Exec.Interactive("brew", new[] { "install", "--cask", "visual-studio-code" }) != 0)
+                    return false;
+            }
+            else if (OperatingSystem.IsWindows())
+            {
+                if (Exec.FindOnPath("winget") is null)
+                {
+                    ui.Info("Install VS Code from https://code.visualstudio.com/");
+                    return false;
+                }
+                if (Exec.Interactive("winget", new[]
+                    {
+                        "install", "Microsoft.VisualStudioCode",
+                        "--accept-package-agreements", "--accept-source-agreements",
+                    }) != 0)
+                    return false;
+            }
+            else
+            {
+                return false;
+            }
+
+            Detect();
+            if (_editor is null)
+            {
+                ui.Warn("VS Code was installed but is not on PATH yet. Restart the terminal.");
+                return false;
+            }
+            ui.Success($"Editor: {_editor}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ui.Error($"Could not install VS Code: {ex.Message}");
+            return false;
+        }
+    }
+}

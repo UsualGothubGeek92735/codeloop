@@ -5,3 +5,6 @@ publish/
 .vs/
 .idea/
 .DS_Store
+
+*.vsix
+vscode-extension/node_modules/

@@ -38,6 +38,7 @@ public sealed class DesktopSession
 
     public Agent CreateAgent(IAgentUi ui)
     {
+        EditorIntegration.Configure(Config.OpenEditorOnWrite);
         var llm = new OllamaClient(Config.Model, Config.OllamaUrl, Config.Temperature, Config.NumCtx);
         var registry = ToolSetup.BuildRegistry(Workdir, Config.BrowserHeadless);
         var policy = new PermissionPolicy(PermissionsStore.Load(), Workdir);
@@ -307,6 +308,8 @@ public sealed class WebAgentUi : IAgentUi
             rendered = rendered[..500] + "...";
         Send("tool", new() { ["name"] = name, ["args"] = rendered });
     }
+
+    public void Thought(string text) => Send("thought", new() { ["text"] = text });
 
     public void Observation(string text) => Send("observation", new() { ["text"] = text });
 

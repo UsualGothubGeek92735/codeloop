@@ -146,7 +146,8 @@ var tests = new List<(string Name, Action Body)>
         var policy = new PermissionPolicy(new Permissions(), Path.GetTempPath());
         var tool = ShellTools.Build(Path.GetTempPath()).First();
         Assert(policy.Evaluate(tool, Json(new { command = "rm -rf /" })).Decision == PermissionDecision.Deny, "rm -rf / blocked");
-        Assert(policy.Evaluate(tool, Json(new { command = "echo hello" })).Decision == PermissionDecision.Confirm, "normal command confirms");
+        Assert(policy.Evaluate(tool, Json(new { command = "echo hello" })).Decision == PermissionDecision.Allow, "normal command is allowed");
+        Assert(policy.Evaluate(tool, Json(new { command = "rm build/output.txt" })).Decision == PermissionDecision.Confirm, "risky command confirms");
     }),
     ("permissions ssh host allowlist", () =>
     {
@@ -285,6 +286,8 @@ sealed class FakeUi : IAgentUi
     public void Warn(string text) { }
 
     public void ToolCall(string name, JsonElement args) { }
+
+    public void Thought(string text) { }
 
     public void Observation(string text) { }
 

@@ -85,7 +85,7 @@ public static class ShellTools
                     ["timeout"] = "int seconds = 120",
                 },
                 RunShell,
-                Dangerous: true),
+                Dangerous: false),
         };
     }
 }

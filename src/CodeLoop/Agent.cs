@@ -40,6 +40,7 @@ Draft answer:
 
 Check for:
 - claims that are not backed by tool observations in this conversation
+  (for example "I created the file" or "the command ran" when no matching tool succeeded)
 - unfinished work or steps that were skipped
 - code that would not run, wrong file paths, wrong commands
 - contradictions with earlier observations
@@ -106,6 +107,8 @@ If there are no real issues, reply exactly:
             new("user", task),
         };
         var invalidReplies = 0;
+        var toolCalls = 0;
+        var evidenceNudges = 0;
 
         for (var step = 1; step <= _maxSteps; step++)
         {
@@ -126,8 +129,24 @@ If there are no real issues, reply exactly:
             }
 
             invalidReplies = 0;
+            if (!string.IsNullOrWhiteSpace(action.Thought))
+                _ui.Thought(action.Thought);
             if (action.Final is not null)
+            {
+                var claimsWork = System.Text.RegularExpressions.Regex.IsMatch(
+                    action.Final,
+                    @"(?i)\b(created|wrote|written|updated|fixed|ran|executed|installed|sent|copied|moved|renamed|deleted|removed|saved|downloaded|uploaded|patched|built|tested|committed|pushed)\b");
+                if (toolCalls == 0 && evidenceNudges == 0 && claimsWork)
+                {
+                    evidenceNudges++;
+                    _ui.Warn("The model claimed work was done without using any tool; asking it to do the work first.");
+                    messages.Add(new ChatMessage(
+                        "user",
+                        "Your final answer claims that work was done, but you have not used any tool in this task. Actually do the work with the appropriate tool(s), verify the result, and then give the final answer."));
+                    continue;
+                }
                 return Review(task, messages, action.Final);
+            }
 
             if (action.Tool is null)
             {
@@ -181,10 +200,23 @@ If there are no real issues, reply exactly:
 
             _audit?.Record(action.Tool, action.Args, observation, decision, reason);
             _ui.Observation(observation);
+            toolCalls++;
             var trimmed = observation.Length <= _maxObservationChars
                 ? observation
                 : observation[.._maxObservationChars];
             messages.Add(new ChatMessage("user", $"OBSERVATION from {action.Tool}:\n{trimmed}"));
+            if (observation.StartsWith("ERROR", StringComparison.Ordinal))
+            {
+                messages.Add(new ChatMessage(
+                    "user",
+                    "That tool failed. Diagnose the error and try a corrected approach before finishing."));
+            }
+            else if (observation.StartsWith("DENIED", StringComparison.Ordinal))
+            {
+                messages.Add(new ChatMessage(
+                    "user",
+                    "That action was blocked. Choose a safe alternative or explain the limitation in your final answer."));
+            }
         }
 
         return $"I stopped after {_maxSteps} steps without finishing. The task may need to be split into smaller pieces.";

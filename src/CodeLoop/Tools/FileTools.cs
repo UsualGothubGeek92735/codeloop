@@ -24,7 +24,7 @@ public static class FileTools
         {
             var target = Resolve(args.RequireString("path"));
             if (!File.Exists(target))
-                throw new ToolException($"File not found: {target}");
+                throw new ToolException($"File not found: {target}. Use list_dir on the parent folder to find the right name.");
             var start = Math.Max(1, args.GetInt("start_line", 1));
             var limit = Math.Clamp(args.GetInt("max_lines", 400), 1, 2000);
             var lines = File.ReadAllLines(target);
@@ -46,6 +46,7 @@ public static class FileTools
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
             File.WriteAllText(target, content, new System.Text.UTF8Encoding(false));
+            EditorIntegration.Open(target);
             return $"Wrote {content.Length} chars to {target}";
         }
 
@@ -56,12 +57,12 @@ public static class FileTools
             var newText = args.RequireString("new");
             var replaceAll = args.GetBool("replace_all", false);
             if (!File.Exists(target))
-                throw new ToolException($"File not found: {target}");
+                throw new ToolException($"File not found: {target}. Use list_dir on the parent folder to find the right name.");
 
             var text = File.ReadAllText(target);
             var count = CountOccurrences(text, oldText);
             if (count == 0)
-                throw new ToolException("old text was not found in the file");
+                throw new ToolException("old text was not found in the file. Read it first with read_file and copy the exact text.");
             if (count > 1 && !replaceAll)
                 throw new ToolException($"old text occurs {count} times; add context or set replace_all=true");
 
@@ -69,6 +70,7 @@ public static class FileTools
                 ? text.Replace(oldText, newText)
                 : ReplaceFirst(text, oldText, newText);
             File.WriteAllText(target, updated, new System.Text.UTF8Encoding(false));
+            EditorIntegration.Open(target);
             return $"Edited {target} ({(replaceAll ? count : 1)} replacement(s))";
         }
 

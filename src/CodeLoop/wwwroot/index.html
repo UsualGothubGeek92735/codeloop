@@ -214,6 +214,9 @@
   }
   .activity.error { border-color: rgba(248,113,113,.3); }
   .activity.error .activity-icon { color: var(--red); }
+  .thought { border-style: dashed; background: rgba(148,163,184,.025); }
+  .thought .activity-icon { color: var(--muted); }
+  .thought-text { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .review { border-color: rgba(251,191,36,.25); background: rgba(251,191,36,.035); }
   .review .activity-icon { color: var(--amber); }
   .review ol { margin: 0; padding: 0 18px 12px 32px; color: #d9c48a; font-size: 12px; line-height: 1.5; }
@@ -580,6 +583,7 @@ function handleEvent(event) {
     case 'status': showThinking(event.text); break;
     case 'idle': thinkingText.textContent = 'Working…'; break;
     case 'tool': lastToolCard = addTool(event.name, event.args); break;
+    case 'thought': addThought(event.text); break;
     case 'observation': addObservation(event.text); break;
     case 'warn': addSystem('warn', event.text); break;
     case 'review': addReview(event.round, event.issues); break;
@@ -646,8 +650,19 @@ function addTool(name, args) {
   return card;
 }
 
-function addObservation(text) {
-  const isError = /^(ERROR|DENIED)/.test(text || '');
+function addThought(text) {
+  const card = document.createElement('div');
+  card.className = 'activity thought';
+  card.innerHTML = `
+    <div class="activity-head">
+      <span class="activity-icon">∴</span>
+      <span class="activity-name">thinking</span>
+      <span class="thought-text">${escapeHtml(shorten(text, 400))}</span>
+    </div>`;
+  append(card);
+}
+
+function addObservation(text) {  const isError = /^(ERROR|DENIED)/.test(text || '');
   if (lastToolCard) {
     const details = document.createElement('details');
     if (isError) details.open = true;

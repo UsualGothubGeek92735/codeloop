@@ -10,6 +10,8 @@ CodeLoop - a self-reviewing local AI coding agent powered by Ollama.
 Usage:
   codeloop                         interactive session
   codeloop launch                  check Ollama and the model, then open the AI app
+  codeloop bg "<task>"             run a task in the background (keeps running after exit)
+  codeloop jobs [id]               list background jobs or show one
   codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
@@ -56,7 +58,7 @@ Interactive commands:
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -144,6 +146,7 @@ Interactive commands:
         var ui = new Ui(config.AutoApprove);
         var workdir = Path.GetFullPath(workdirOption);
         Directory.CreateDirectory(workdir);
+        EditorIntegration.Configure(config.OpenEditorOnWrite);
         var permissions = PermissionsStore.Load();
         var policy = new PermissionPolicy(permissions, workdir);
         var audit = new AuditLog();
@@ -199,6 +202,30 @@ Interactive commands:
                 return Manage(ui);
             case "launch":
                 return Launch(config, ui, workdir, assumeYes);
+            case "bg":
+            {
+                var backgroundTask = string.Join(" ", taskParts).Trim();
+                if (backgroundTask.Length == 0)
+                {
+                    ui.Error("Usage: codeloop bg \"<task>\"");
+                    return 2;
+                }
+                if (!EnsureReady(config, ui, interactive: true, assumeYes))
+                    return 1;
+                BackgroundJobs.Start(config, workdir, backgroundTask, assumeYes, ui);
+                return 0;
+            }
+            case "jobs":
+            {
+                var id = taskParts.FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(id))
+                    ui.Panel("Background jobs", BackgroundJobs.FormatList());
+                else
+                    ui.Panel($"Job {id}", BackgroundJobs.FormatDetail(id));
+                return 0;
+            }
+            case "worker":
+                return Worker(config, taskParts.FirstOrDefault() ?? "");
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
@@ -379,6 +406,7 @@ Interactive commands:
         }
 
         ui.Success("Everything is ready. Opening CodeLoop...");
+        ui.Info(BackgroundJobs.Summary());
         Thread.Sleep(300);
         if (!Console.IsOutputRedirected)
         {
@@ -390,6 +418,49 @@ Interactive commands:
         var audit = new AuditLog();
         var (llm, agent) = BuildRuntime(config, ui, workdir, policy, audit);
         return Repl(config, ui, agent, llm, permissions, audit, workdir);
+    }
+
+    private static int Worker(Config config, string jobId)
+    {
+        var job = BackgroundJobs.Load(jobId);
+        if (job is null)
+        {
+            Console.Error.WriteLine($"Unknown background job: {jobId}");
+            return 1;
+        }
+
+        var ui = new FileAgentUi(BackgroundJobs.LogPath(jobId));
+        try
+        {
+            EditorIntegration.Configure(config.OpenEditorOnWrite);
+            var policy = new PermissionPolicy(PermissionsStore.Load(), job.Workdir);
+            var llm = new OllamaClient(job.Model, config.OllamaUrl, config.Temperature, config.NumCtx);
+            var registry = ToolSetup.BuildRegistry(job.Workdir, config.BrowserHeadless);
+            var agent = new Agent(
+                llm,
+                registry,
+                ui,
+                config.MaxSteps,
+                config.MaxReviewRounds,
+                job.AssumeYes,
+                policy: policy,
+                audit: new AuditLog(),
+                projectInstructions: ProjectInstructions.Load(job.Workdir));
+            var answer = agent.Run(job.Task);
+            job.FinalAnswer = answer;
+            job.Status = "done";
+            job.FinishedAt = DateTimeOffset.Now.ToString("o");
+            ui.Final(answer);
+        }
+        catch (Exception ex)
+        {
+            job.Status = "error";
+            job.Error = ex.Message;
+            job.FinishedAt = DateTimeOffset.Now.ToString("o");
+            ui.Error(ex.Message);
+        }
+        BackgroundJobs.Save(job);
+        return job.Status == "done" ? 0 : 1;
     }
 
     private static int Repl(
@@ -441,6 +512,8 @@ Interactive commands:
                         "/permissions   show the active permission policy\n" +
                         "/audit         show recent tool calls\n" +
                         "/manage        update, repair or delete the app\n" +
+                        "/bg <task>     run a task in the background\n" +
+                        "/jobs          list background jobs\n" +
                         "/clear         clear the screen\n" +
                         "/exit          quit",
                         ConsoleColor.Cyan);
@@ -463,6 +536,9 @@ Interactive commands:
                 case "/manage":
                     Manage(ui);
                     continue;
+                case "/jobs":
+                    ui.Panel("Background jobs", BackgroundJobs.FormatList());
+                    continue;
                 case "/audit":
                 {
                     var entries = audit.Tail(10);
@@ -478,6 +554,16 @@ Interactive commands:
                     }
                     continue;
                 }
+            }
+
+            if (line.StartsWith("/bg ", StringComparison.Ordinal))
+            {
+                var backgroundTask = line[4..].Trim();
+                if (backgroundTask.Length == 0)
+                    ui.Warn("Usage: /bg <task>");
+                else
+                    BackgroundJobs.Start(config, workdir, backgroundTask, config.AutoApprove, ui);
+                continue;
             }
 
             if (line.StartsWith("/model ", StringComparison.Ordinal))

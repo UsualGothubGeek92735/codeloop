@@ -207,6 +207,9 @@ public sealed class PermissionPolicy
                 }
             }
 
+            if (CommandRisk.Match(command) is { } risk)
+                return PermissionResult.Confirm($"risky command ({risk})");
+
             if (name == "run_shell")
             {
                 foreach (var rule in Permissions.DeniedPaths)

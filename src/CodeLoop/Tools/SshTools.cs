@@ -28,11 +28,16 @@ public static class SshTools
             var result = RunSsh(host, command, timeout);
             var stdout = Truncate(result.Stdout, 20000);
             var stderr = Truncate(result.Stderr, 8000);
+            var hint = result.Code == 255
+                ? $"{Environment.NewLine}hint: the SSH connection or authentication failed. Check the host and run `codeloop ssh-setup user@host` if needed."
+                : result.Stderr.Contains("No such file", StringComparison.OrdinalIgnoreCase)
+                    ? $"{Environment.NewLine}hint: a remote path does not exist. List it with: ssh_exec host=\"...\" command=\"ls -la <dir>\"."
+                    : "";
             return
                 $"host: {host}{Environment.NewLine}" +
                 $"exit_code: {result.Code}{Environment.NewLine}" +
                 $"stdout:{Environment.NewLine}{(stdout.Length > 0 ? stdout : "(empty)")}{Environment.NewLine}" +
-                $"stderr:{Environment.NewLine}{(stderr.Length > 0 ? stderr : "(empty)")}";
+                $"stderr:{Environment.NewLine}{(stderr.Length > 0 ? stderr : "(empty)")}{hint}";
         }
 
         string SendFile(ToolArgs args)
@@ -53,7 +58,12 @@ public static class SshTools
 
             var result = RunScp(host, new[] { source, $"{RemoteTarget(host)}:{remotePath}" }, download: false);
             if (result.Code != 0)
-                throw new ToolException($"scp failed: {result.Stderr.Trim()}");
+            {
+                var hint = result.Stderr.Contains("No such file", StringComparison.OrdinalIgnoreCase)
+                    ? " (hint: verify the local file and the remote directory with list_dir / ssh_exec `ls -la`)"
+                    : "";
+                throw new ToolException($"scp failed: {result.Stderr.Trim()}{hint}");
+            }
             return $"Uploaded {source} -> {host}:{remotePath} ({new FileInfo(source).Length} bytes)";
         }
 
@@ -65,6 +75,11 @@ public static class SshTools
             var parent = Path.GetDirectoryName(destination);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
+
+            var check = RunSsh(host, $"test -e {ShellQuote(remotePath)}", 30);
+            if (check.Code != 0)
+                throw new ToolException(
+                    $"Remote file not found: {host}:{remotePath}. Use ssh_exec with `ls -la <dir>` to find the correct path.");
 
             var result = RunScp(host, new[] { $"{RemoteTarget(host)}:{remotePath}", destination }, download: true);
             if (result.Code != 0)
@@ -85,7 +100,7 @@ public static class SshTools
                     ["key_filename"] = "str | null (ignored; OpenSSH config is used)",
                 },
                 SshExec,
-                Dangerous: true),
+                Dangerous: false),
             new Tool(
                 "ssh_send_file",
                 "Copy a local file to a remote computer with SCP/SSH. Remote parent directories are created.",
@@ -96,7 +111,7 @@ public static class SshTools
                     ["remote_path"] = "str",
                 },
                 SendFile,
-                Dangerous: true),
+                Dangerous: false),
             new Tool(
                 "ssh_download_file",
                 "Copy a file from a remote computer to this one with SCP/SSH.",
