@@ -126,7 +126,9 @@ public static class HardwareDetector
         if (spec.DownloadGb + 2.5 > budget)
         {
             return recommended.Name == model
-                ? $"{model} is the smallest model in the catalog but may be slow on this hardware ({budget:F1} GB memory budget)."
+                ? suggestUpgrade
+                    ? $"{model} is the smallest model in the catalog but may be slow on this hardware ({budget:F1} GB memory budget)."
+                    : null
                 : $"{model} may not fit your hardware (budget ~{budget:F1} GB). Recommended: {recommended.Name}.";
         }
         if (suggestUpgrade && spec.Quality < recommended.Quality)

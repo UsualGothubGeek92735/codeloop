@@ -25,6 +25,7 @@ Rules:
 - Keep commands non-interactive (no editors, pagers, or prompts).
 - Never run destructive commands (rm -rf, format, shutdown, ...) unless the user explicitly asked for them.
 - If a tool fails, read the error and try a corrected approach.
+- If a file does not exist, do not read it again: create it with write_file, or ask for the correct path after listing the directory.
 - Do not claim something happened unless a tool observation confirms it.
 - The final message must be concise and state what you did, what you verified, and anything the user needs to know.
 """;
@@ -109,6 +110,7 @@ If there are no real issues, reply exactly:
         var invalidReplies = 0;
         var toolCalls = 0;
         var evidenceNudges = 0;
+        var recentCalls = new List<string>();
 
         for (var step = 1; step <= _maxSteps; step++)
         {
@@ -166,35 +168,52 @@ If there are no real issues, reply exactly:
             }
             else
             {
-                var permission = _policy?.Evaluate(tool, action.Args) ??
-                    (tool.Dangerous
-                        ? PermissionResult.Confirm("dangerous tool")
-                        : PermissionResult.Allow());
-                decision = permission.Decision.ToString();
-                reason = permission.Reason;
-
-                if (permission.Decision == PermissionDecision.Deny)
+                var signature = action.Tool + "\u0000" + action.Args.GetRawText();
+                if (recentCalls.Count(item => item == signature) >= 2)
                 {
-                    observation = $"DENIED by policy: {permission.Reason}";
-                }
-                else if (permission.Decision == PermissionDecision.Confirm && !_autoApprove)
-                {
-                    if (_ui.Confirm($"Run {action.Tool}? ({permission.Reason})"))
-                    {
-                        decision = "Confirmed";
-                        observation = Execute(action.Tool, action.Args);
-                    }
-                    else
-                    {
-                        decision = "Declined";
-                        observation = "The user declined to run this tool. Do not retry it.";
-                    }
+                    decision = "Blocked";
+                    reason = "repeated identical call";
+                    observation =
+                        "ERROR: you already called this exact tool with the same arguments twice. " +
+                        "Do not repeat it. Change the approach: if a file is missing, create it with write_file; " +
+                        "if a command failed, read the error and fix the cause.";
                 }
                 else
                 {
-                    if (permission.Decision == PermissionDecision.Confirm)
-                        decision = "AutoApproved";
-                    observation = Execute(action.Tool, action.Args);
+                    recentCalls.Add(signature);
+                    if (recentCalls.Count > 30)
+                        recentCalls.RemoveAt(0);
+
+                    var permission = _policy?.Evaluate(tool, action.Args) ??
+                        (tool.Dangerous
+                            ? PermissionResult.Confirm("dangerous tool")
+                            : PermissionResult.Allow());
+                    decision = permission.Decision.ToString();
+                    reason = permission.Reason;
+
+                    if (permission.Decision == PermissionDecision.Deny)
+                    {
+                        observation = $"DENIED by policy: {permission.Reason}";
+                    }
+                    else if (permission.Decision == PermissionDecision.Confirm && !_autoApprove)
+                    {
+                        if (_ui.Confirm($"Run {action.Tool}? ({permission.Reason})"))
+                        {
+                            decision = "Confirmed";
+                            observation = Execute(action.Tool, action.Args);
+                        }
+                        else
+                        {
+                            decision = "Declined";
+                            observation = "The user declined to run this tool. Do not retry it.";
+                        }
+                    }
+                    else
+                    {
+                        if (permission.Decision == PermissionDecision.Confirm)
+                            decision = "AutoApproved";
+                        observation = Execute(action.Tool, action.Args);
+                    }
                 }
             }
 
