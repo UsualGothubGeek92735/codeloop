@@ -307,8 +307,36 @@ public sealed class BrowserSession
         if (result.ValueKind == JsonValueKind.Object &&
             result.TryGetProperty("errorText", out var error))
             throw new ToolException($"Could not open {url}: {error.GetString()}");
-        WaitForReady(30_000);
+        WaitForNavigation(url, 30_000);
         return $"Opened {EvalString("location.href")} (title: {EvalString("document.title")})";
+    }
+
+    private void WaitForNavigation(string url, int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        var wantsBlank = url.Contains("about:blank", StringComparison.OrdinalIgnoreCase);
+        var navigated = wantsBlank;
+        while (Environment.TickCount64 < deadline)
+        {
+            try
+            {
+                var href = EvalString("location.href");
+                if (!href.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                    navigated = true;
+                var state = EvalString("document.readyState");
+                if (navigated && state is "complete" or "interactive")
+                {
+                    Thread.Sleep(300);
+                    return;
+                }
+            }
+            catch (ToolException)
+            {
+                // The navigation may be replacing the execution context; retry.
+            }
+            Thread.Sleep(200);
+        }
+        throw new ToolException($"Timed out waiting for the page to load: {url}");
     }
 
     public string Snapshot(int maxChars)

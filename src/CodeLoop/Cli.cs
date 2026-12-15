@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace CodeLoop;
 
@@ -27,6 +28,7 @@ Usage:
   codeloop uninstall [purge]       remove the installation (purge also removes settings)
   codeloop ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
   codeloop browser-install         check for a browser used by browser automation
+  codeloop web-debug [url]         test web fetch + browser control end to end
   codeloop install-extension       install the bundled CodeLoop VS Code extension
 
 Options:
@@ -69,7 +71,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -288,6 +290,8 @@ Prompt commands (type them as a task):
                 return 0;
             case "browser-install":
                 return BrowserCheck(ui);
+            case "web-debug":
+                return WebDebug(ui, taskParts.FirstOrDefault() ?? "https://example.com", config.BrowserHeadless);
             case "install-extension":
                 return EditorIntegration.EnsureExtension(ui, force: true) ? 0 : 1;
             case "models":
@@ -776,8 +780,46 @@ Prompt commands (type them as a task):
         }
     }
 
-    private static int BrowserCheck(Ui ui)
+    private static int WebDebug(Ui ui, string url, bool headless)
     {
+        var fetch = WebTools.Build().First(tool => tool.Name == "web_fetch");
+        using (var document = JsonDocument.Parse(JsonSerializer.Serialize(new { url, max_chars = 1200 })))
+        {
+            ui.Info("--- web_fetch ---");
+            try
+            {
+                var text = fetch.Run(new ToolArgs(document.RootElement.Clone()));
+                ui.Info(text.Length > 1600 ? text[..1600] + "..." : text);
+            }
+            catch (Exception ex)
+            {
+                ui.Warn("web_fetch failed: " + ex.Message);
+            }
+        }
+
+        var session = new BrowserSession(headless: headless);
+        try
+        {
+            ui.Info("--- browser control ---");
+            ui.Info(session.Open(url));
+            ui.Info(session.Snapshot(1000));
+            var screenshot = Path.Combine(Path.GetTempPath(), "codeloop-web-debug.png");
+            ui.Info(session.Screenshot(screenshot, Path.GetTempPath()));
+            ui.Success("Web access and browser control are working.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            ui.Error("Browser control failed: " + ex.Message);
+            return 1;
+        }
+        finally
+        {
+            session.Close();
+        }
+    }
+
+    private static int BrowserCheck(Ui ui)    {
         var browser = BrowserSession.FindBrowser();
         if (browser is null)
         {

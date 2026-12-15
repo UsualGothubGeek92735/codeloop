@@ -145,6 +145,7 @@ run directly; risky commands (deletes, `sudo`, package installs, disk writes, se
 | `codeloop voice-debug` | Show microphone and speech-tool status |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
 | `codeloop browser-install` | Check the browser used for automation |
+| `codeloop web-debug [url]` | Test web fetching and browser control end to end |
 | `codeloop install-extension` | Install the bundled CodeLoop VS Code extension |
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
