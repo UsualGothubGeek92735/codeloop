@@ -40,7 +40,7 @@ jobs:
           path: vscode-extension/*.vsix
 
   build:
-    needs: test
+    needs: [test, extension]
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +48,9 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
             asset: codeloop-linux-x86_64
+          - os: ubuntu-latest
+            rid: linux-arm64
+            asset: codeloop-linux-arm64
           - os: macos-latest
             rid: osx-arm64
             asset: codeloop-macos-arm64
@@ -61,48 +64,83 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Publish self-contained app
+      - name: Download VS Code extension
+        uses: actions/download-artifact@v8
+        with:
+          name: codeloop-vscode-extension
+          path: extension-artifact
+
+      - name: Embed VS Code extension
+        shell: bash
+        run: |
+          mkdir -p src/CodeLoop/Resources
+          cp extension-artifact/*.vsix src/CodeLoop/Resources/codeloop.vsix
+
+      - name: Publish single-file executable
         run: >
           dotnet publish src/CodeLoop/CodeLoop.csproj
           -c Release -r ${{ matrix.rid }} --self-contained true
-          -p:PublishTrimmed=false -o publish
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish
 
-      - name: Package (Unix)
+      - name: Collect executable and archive (Unix)
         if: runner.os != 'Windows'
-        run: tar -czf "${{ matrix.asset }}.tar.gz" -C publish .
+        run: |
+          cp publish/codeloop "${{ matrix.asset }}"
+          chmod +x "${{ matrix.asset }}"
+          tar -czf "${{ matrix.asset }}.tar.gz" -C publish codeloop
 
-      - name: Package (Windows)
+      - name: Collect executable and archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path publish/* -DestinationPath "${{ matrix.asset }}.zip"
+        run: |
+          Copy-Item publish/codeloop.exe "${{ matrix.asset }}.exe"
+          Compress-Archive -Path publish/codeloop.exe -DestinationPath "${{ matrix.asset }}.zip"
 
-      - name: Upload archive
+      - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: |
-            codeloop-*.tar.gz
-            codeloop-*.zip
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.exe
+            ${{ matrix.asset }}.tar.gz
+            ${{ matrix.asset }}.zip
           if-no-files-found: ignore
 
   release:
     needs: [build, extension]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all archives
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: List release files
-        run: ls -lh artifacts
+      - name: Create source archive
+        run: git archive --format=tar.gz -o codeloop-source.tar.gz HEAD
+
+      - name: Generate release notes
+        run: bash scripts/release-notes.sh "${{ github.run_number }}" > release-notes.md
+
+      - name: Show release files
+        run: ls -lh artifacts codeloop-source.tar.gz
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ github.run_number }}
           name: CodeLoop build ${{ github.run_number }}
-          generate_release_notes: true
+          body_path: release-notes.md
           make_latest: true
-          files: artifacts/*
+          files: |
+            artifacts/*
+            codeloop-source.tar.gz

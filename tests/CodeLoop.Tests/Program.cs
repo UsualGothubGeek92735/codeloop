@@ -183,6 +183,11 @@ var tests = new List<(string Name, Action Body)>
                 File.Delete(path);
         }
     }),
+    ("embedded desktop resources exist", () =>
+    {
+        var names = typeof(DesktopHost).Assembly.GetManifestResourceNames();
+        Assert(names.Contains("CodeLoop.wwwroot.index.html"), "desktop UI embedded");
+    }),
     ("installation repair, idempotency and delete", () =>
     {
         var root = Path.Combine(Path.GetTempPath(), "codeloop-install-" + Guid.NewGuid().ToString("N"));

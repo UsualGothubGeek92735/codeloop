@@ -22,6 +22,7 @@ Usage:
   codeloop manage                  update, repair or delete the installation
   codeloop ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
   codeloop browser-install         check for a browser used by browser automation
+  codeloop install-extension       install the bundled CodeLoop VS Code extension
 
 Options:
   -m, --model <name>               Ollama model to use
@@ -58,7 +59,7 @@ Interactive commands:
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -236,6 +237,8 @@ Interactive commands:
                 return 0;
             case "browser-install":
                 return BrowserCheck(ui);
+            case "install-extension":
+                return EditorIntegration.EnsureExtension(ui) ? 0 : 1;
             case "models":
                 if (!Bootstrap.ServerUp(config.OllamaUrl))
                 {

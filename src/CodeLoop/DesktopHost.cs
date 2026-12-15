@@ -69,14 +69,9 @@ public static class DesktopHost
 
         var app = builder.Build();
         var session = new DesktopSession(config, workdir, assumeYes);
-        var indexPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html");
+        var indexHtml = ReadUi();
 
-        app.MapGet("/", () =>
-        {
-            if (!File.Exists(indexPath))
-                return Results.Text("UI file missing. Reinstall CodeLoop.", statusCode: 500);
-            return Results.Content(File.ReadAllText(indexPath), "text/html");
-        });
+        app.MapGet("/", () => Results.Content(indexHtml, "text/html"));
 
         app.MapGet("/api/status", () => Results.Json(BuildStatus(session)));
         app.MapGet("/api/ssh", () => Results.Json(new { status = SshSetup.StatusReport() }));
@@ -182,6 +177,15 @@ public static class DesktopHost
         {
             session.Exit();
         }
+    }
+
+    private static string ReadUi()
+    {
+        var assembly = typeof(DesktopHost).Assembly;
+        using var stream = assembly.GetManifestResourceStream("CodeLoop.wwwroot.index.html")
+            ?? throw new InvalidOperationException("The embedded desktop UI was not found.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static object BuildStatus(DesktopSession session)

@@ -81,13 +81,76 @@ public static class EditorIntegration
         if (Detect() is { } editor)
         {
             ui.Success($"Editor: {editor}");
+            EnsureExtension(ui);
             return true;
         }
 
         ui.Warn("No code editor was found.");
         if (!(assumeYes || ui.Confirm("Install Visual Studio Code now?")))
             return false;
-        return InstallVsCode(ui);
+        var installed = InstallVsCode(ui);
+        if (installed)
+            EnsureExtension(ui);
+        return installed;
+    }
+
+    public static string? FindVsCodeCli()
+    {
+        foreach (var name in new[] { "code", "codium", "cursor" })
+        {
+            if (Exec.FindOnPath(name) is { } path)
+                return path;
+        }
+        return null;
+    }
+
+    /// <summary>Installs the CodeLoop extension embedded in this executable.</summary>
+    public static bool EnsureExtension(Ui ui)
+    {
+        var code = FindVsCodeCli();
+        if (code is null)
+        {
+            ui.Info("VS Code was not found; skipping the CodeLoop extension.");
+            return false;
+        }
+
+        var vsix = ExtractVsix();
+        if (vsix is null)
+        {
+            ui.Warn("No bundled CodeLoop extension was found. Download the .vsix from the CodeLoop releases page.");
+            return false;
+        }
+
+        try
+        {
+            ui.Info("Installing the CodeLoop VS Code extension...");
+            var result = Exec.Interactive(code, new[] { "--install-extension", vsix, "--force" });
+            if (result == 0)
+            {
+                ui.Success("CodeLoop VS Code extension installed.");
+                return true;
+            }
+            ui.Warn("VS Code could not install the CodeLoop extension.");
+            return false;
+        }
+        finally
+        {
+            try { File.Delete(vsix); } catch { /* ignore */ }
+        }
+    }
+
+    private static string? ExtractVsix()
+    {
+        var assembly = typeof(EditorIntegration).Assembly;
+        using var resource = assembly.GetManifestResourceStream("CodeLoop.codeloop.vsix");
+        if (resource is null)
+            return null;
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            "codeloop-" + Guid.NewGuid().ToString("N") + ".vsix");
+        using var file = File.Create(path);
+        resource.CopyTo(file);
+        return path;
     }
 
     private static bool InstallVsCode(Ui ui)

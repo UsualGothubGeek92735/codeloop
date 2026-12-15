@@ -15,7 +15,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="wwwroot/index.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="wwwroot/index.html" LogicalName="CodeLoop.wwwroot.index.html" />
+    <EmbeddedResource Include="Resources/codeloop.vsix" LogicalName="CodeLoop.codeloop.vsix" Condition="Exists('Resources/codeloop.vsix')" />
   </ItemGroup>
 
 </Project>

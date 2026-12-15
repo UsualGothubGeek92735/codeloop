@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -260,9 +259,11 @@ public static class BackgroundJobs
         if (Path.GetFileNameWithoutExtension(processPath)
             .Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            var assembly = Assembly.GetEntryAssembly()?.Location;
-            if (!string.IsNullOrEmpty(assembly) && File.Exists(assembly))
-                return (processPath, new[] { assembly });
+            var entry = Environment.GetCommandLineArgs().FirstOrDefault();
+            if (entry is not null &&
+                entry.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(entry))
+                return (processPath, new[] { entry });
         }
         return (processPath, Array.Empty<string>());
     }

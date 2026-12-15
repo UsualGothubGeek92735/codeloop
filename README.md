@@ -65,9 +65,15 @@ Download the archive for your OS from the **Releases** section of this repositor
 
 | Platform | Asset |
 |---|---|
-| Windows x86_64 | `codeloop-windows-x86_64.zip` |
-| macOS (Apple Silicon) | `codeloop-macos-arm64.tar.gz` |
-| Linux x86_64 | `codeloop-linux-x86_64.tar.gz` |
+| Windows x86_64 | `codeloop-windows-x86_64.exe` or `codeloop-windows-x86_64.zip` |
+| Linux x86_64 | `codeloop-linux-x86_64` or `codeloop-linux-x86_64.tar.gz` |
+| Linux arm64 | `codeloop-linux-arm64` or `codeloop-linux-arm64.tar.gz` |
+| macOS arm64 | `codeloop-macos-arm64` or `codeloop-macos-arm64.tar.gz` |
+| Source code | `codeloop-source.tar.gz` |
+
+Each archive contains a single self-contained executable, so there are no loose `.dll` files
+and no .NET install is needed. On macOS/Linux use the archive (it keeps the executable bit)
+or run `chmod +x` on the downloaded binary.
 
 Extract it and run `codeloop` (`codeloop.exe` on Windows), then:
 
@@ -76,7 +82,8 @@ codeloop setup
 ```
 
 `setup` prepares SSH, installs Ollama if necessary, starts it, checks your hardware, pulls the
-best model and saves the configuration.
+best model, offers to install VS Code if needed, installs the CodeLoop VS Code extension when
+VS Code is present, and saves the configuration.
 
 ### From source
 
@@ -124,6 +131,7 @@ run directly; risky commands (deletes, `sudo`, package installs, disk writes, se
 | `codeloop jobs [id]` | List background jobs or show one job's log and result |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
 | `codeloop browser-install` | Check the browser used for automation |
+| `codeloop install-extension` | Install the bundled CodeLoop VS Code extension |
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
 `/manage`, `/bg <task>`, `/jobs`, `/clear`, `/exit`.
@@ -356,9 +364,11 @@ The VS Code extension lives in `vscode-extension/` and is packaged with
 `.github/workflows/release.yml` runs on every push to `main`:
 
 1. runs the C# test suite,
-2. publishes self-contained apps for Windows x64, macOS arm64 and Linux x64,
-3. packages each publish folder as a `.zip`/`.tar.gz`,
-4. publishes a new GitHub release (`v<run number>`) with all archives attached.
+2. packages the VS Code extension,
+3. publishes single-file, self-contained executables for Windows x64, macOS arm64,
+   Linux x64 and Linux arm64,
+4. attaches the bare executables, their archives, the source archive and the `.vsix`,
+5. publishes detailed release notes generated from every commit since the previous release.
 
 ## License
 
