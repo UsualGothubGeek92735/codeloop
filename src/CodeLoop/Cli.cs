@@ -260,8 +260,13 @@ Interactive commands:
 
         if (desktop)
         {
+            Console.WriteLine("Opening the CodeLoop desktop UI...");
+            if (GtkDesktopHost.TryRun(config, workdir, assumeYes))
+                return 0;
+            Console.WriteLine("Native GTK UI unavailable; trying the terminal window host.");
             if (NativeDesktopHost.TryRun(workdir))
                 return 0;
+            Console.WriteLine("No native window available; opening the local web app.");
             return DesktopHost.Run(config, workdir, assumeYes, openBrowser: !noBrowser, port: desktopPort);
         }
 

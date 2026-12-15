@@ -36,8 +36,9 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Web** - DuckDuckGo search and readable web-page fetching.
 - **Browser automation** - open pages, click, type, wait, take screenshots, using your
   installed Chrome/Edge/Chromium through the DevTools protocol (no browser download).
-- **Desktop app** - `codeloop --desktop` opens the app in its own window (native on Linux,
-  no browser). The launcher checks Ollama and the model first, then opens the AI app.
+- **Desktop app** - `codeloop --desktop` opens a native GTK chat window on Linux (sidebar,
+  transcript, composer, approval dialogs) - no browser and no terminal. The launcher checks
+  Ollama and the model first, then opens the AI app.
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
@@ -150,10 +151,11 @@ server without opening a window, and `--headful` shows the browser used by brows
 
 `codeloop --desktop` opens CodeLoop in its own window:
 
-- **Linux**: a native GTK window with the CodeLoop terminal UI inside it - no browser and no
-  web page involved. It runs `codeloop launch`, which checks Ollama and the model first.
-- **Other platforms**: a local server on `127.0.0.1` opened as a chromeless app window in your
-  installed Chromium-based browser (falling back to the default browser).
+- **Linux**: a native GTK chat window with a sidebar (model, profile, permissions, audit, SSH,
+  app management), a styled chat transcript with user/assistant bubbles and tool activity,
+  a composer, a live status spinner and approval dialogs. No browser, no terminal.
+- **Fallback**: if GTK is unavailable it uses a terminal window, then the local web app on
+  `127.0.0.1` in a Chromium-based browser.
 
 The launcher checks the Ollama server and the model before opening the app. If the
 configured model is installed it goes straight in; if another model is installed it uses
@@ -356,6 +358,7 @@ src/CodeLoop/
   Bootstrap.cs    # Ollama install/start/pull + setup flow
   Cli.cs          # commands, REPL, doctor
   DesktopHost.cs  # local desktop UI server + streaming API
+  GtkDesktopHost.cs # native GTK chat window (Linux)
   Installation.cs # update / repair / delete the local installation
   wwwroot/        # desktop UI (HTML/CSS/JS, served locally)
   SearchTools.cs  # regex code search
