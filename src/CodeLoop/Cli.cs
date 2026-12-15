@@ -14,6 +14,7 @@ Usage:
   codeloop jobs [id]               list background jobs or show one
   codeloop voice                   voice chat (say the wake word to start a new chat)
   codeloop voice-debug             show microphone and speech tool status
+  codeloop voice-setup             install microphone and speech tools for this OS
   codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
@@ -68,7 +69,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -268,6 +269,9 @@ Prompt commands (type them as a task):
             }
             case "voice-debug":
                 ui.Panel("Voice", Voice.Detect(config).Details);
+                return 0;
+            case "voice-setup":
+                VoiceSetup.EnsureVoice(config, ui, assumeYes);
                 return 0;
             case "doctor":
                 return Doctor(config, workdir);

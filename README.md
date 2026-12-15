@@ -369,6 +369,16 @@ installed, CodeLoop uses its local `hex transcribe` CLI automatically - it runs 
 no account or cloud service. Command templates receive `{file}`, `{dir}` and `{base}` when
 listening, and `{text}` when speaking.
 
+`codeloop voice-setup` (also run by `codeloop setup`) installs the missing tools for your OS:
+
+| OS | Recorder | Speech-to-text | Text-to-speech |
+|---|---|---|---|
+| Linux | `alsa-utils` (`arecord`) | Hex | `espeak-ng` |
+| macOS | `sox` (Homebrew) | Hex (Homebrew cask) | built-in `say` |
+| Windows | `ffmpeg` (winget) | Hex (installer) | built-in SAPI via PowerShell |
+
+Installing software can't add a physical microphone - if none is detected, plug one in.
+
 ## How the self-review loop works
 
 1. The model proposes a tool call or a final answer as JSON.

@@ -268,6 +268,8 @@ public static class Bootstrap
         config.Model = target;
         ui.Panel("Editor", "Checking for a code editor...");
         EditorIntegration.EnsureEditor(ui, assumeYes);
+        ui.Panel("Voice", "Checking microphone and speech tools...");
+        VoiceSetup.EnsureVoice(config, ui, assumeYes);
         ConfigStore.Save(config);
         ui.Info($"Saved configuration to {ConfigStore.ConfigPath}");
         ui.Info($"CodeLoop is ready with {target}.");

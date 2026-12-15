@@ -124,6 +124,18 @@ var tests = new List<(string Name, Action Body)>
         Assert(Voice.ExtractTranscript("hello world") == "hello world", "plain text");
         Assert(Voice.ExtractTranscript("""{"transcript":"hi there"}""") == "hi there", "json transcript");
     }),
+    ("voice setup plans cover each OS", () =>
+    {
+        var linux = VoiceSetup.PlanFor("linux");
+        Assert(linux.Any(s => s.Kind == VoiceInstallKind.LinuxPackage && s.Target == "alsa-utils"), "linux recorder");
+        Assert(linux.Any(s => s.Kind == VoiceInstallKind.Hex), "linux speech-to-text");
+        var macos = VoiceSetup.PlanFor("macos");
+        Assert(macos.Any(s => s.Kind == VoiceInstallKind.Brew && s.Target == "sox"), "mac recorder");
+        Assert(macos.Any(s => s.Kind == VoiceInstallKind.BrewCask), "mac hex");
+        var windows = VoiceSetup.PlanFor("windows");
+        Assert(windows.Any(s => s.Kind == VoiceInstallKind.Winget && s.Target == "Gyan.FFmpeg"), "windows recorder");
+        Assert(windows.Any(s => s.Kind == VoiceInstallKind.Hex), "windows speech-to-text");
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");

@@ -49,9 +49,11 @@ public static class Voice
                     ? "espeak"
                     : Exec.FindOnPath("say") is not null
                         ? "say"
-                        : Exec.FindOnPath("piper") is not null
-                            ? "piper"
-                            : null;
+                        : OperatingSystem.IsWindows() && Exec.FindOnPath("powershell") is not null
+                            ? "powershell"
+                            : Exec.FindOnPath("piper") is not null
+                                ? "piper"
+                                : null;
 
         var details = string.Join(
             Environment.NewLine,
@@ -67,13 +69,17 @@ public static class Voice
     {
         if (recorder is null)
             return false;
-        if (!OperatingSystem.IsLinux())
-            return true;
-        if (Path.GetFileName(recorder).StartsWith("arecord", StringComparison.Ordinal))
+        if (OperatingSystem.IsLinux())
         {
-            var result = Exec.Capture(recorder, new[] { "-l" }, timeoutMs: 5000);
-            return result.Stdout.Contains("card ", StringComparison.OrdinalIgnoreCase);
+            if (Path.GetFileName(recorder).StartsWith("arecord", StringComparison.Ordinal))
+            {
+                var result = Exec.Capture(recorder, new[] { "-l" }, timeoutMs: 5000);
+                return result.Stdout.Contains("card ", StringComparison.OrdinalIgnoreCase);
+            }
+            return true;
         }
+        if (OperatingSystem.IsWindows())
+            return Exec.FindOnPath("ffmpeg") is not null && WindowsMicrophone() is not null;
         return true;
     }
 
@@ -210,10 +216,44 @@ public static class Voice
                 new[] { "--rate", "16000", "--channels", "1", file },
                 timeoutMs: seconds * 1000);
         }
+        if (name.StartsWith("ffmpeg", StringComparison.Ordinal))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var device = WindowsMicrophone();
+                if (device is null)
+                    return (-1, "", "No Windows microphone was found. Set CODELOOP_MIC after listing devices with: ffmpeg -list_devices true -f dshow -i dummy");
+                return Exec.Capture(
+                    recorder,
+                    new[] { "-y", "-f", "dshow", "-i", $"audio={device}", "-t", seconds.ToString(), file },
+                    timeoutMs: (seconds + 10) * 1000);
+            }
+            var input = Environment.GetEnvironmentVariable("CODELOOP_MIC") ?? ":0";
+            return Exec.Capture(
+                recorder,
+                new[] { "-y", "-f", "avfoundation", "-i", input, "-t", seconds.ToString(), file },
+                timeoutMs: (seconds + 10) * 1000);
+        }
         return Exec.Capture(
             recorder,
             new[] { "-q", "-r", "16000", "-c", "1", file, "trim", "0", seconds.ToString() },
             timeoutMs: (seconds + 5) * 1000);
+    }
+
+    private static string? WindowsMicrophone()
+    {
+        var configured = Environment.GetEnvironmentVariable("CODELOOP_MIC");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+        var ffmpeg = Exec.FindOnPath("ffmpeg");
+        if (ffmpeg is null)
+            return null;
+        var result = Exec.Capture(
+            ffmpeg,
+            new[] { "-list_devices", "true", "-f", "dshow", "-i", "dummy" },
+            timeoutMs: 10_000);
+        var match = Regex.Match(result.Stderr, "\"([^\"]+)\"\\s+\\(audio\\)");
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     private static string? Transcribe(Config config, string file, string? transcriber)
@@ -324,6 +364,18 @@ public static class Voice
             Exec.Capture(executable, new[] { "-s", "160", spoken }, timeoutMs: 60_000);
         else if (backends.Speaker == "say")
             Exec.Capture(executable, new[] { spoken }, timeoutMs: 60_000);
+        else if (backends.Speaker == "powershell")
+            Exec.Capture(
+                executable,
+                new[]
+                {
+                    "-NoProfile", "-Command",
+                    "Add-Type -AssemblyName System.Speech; " +
+                    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
+                    "$s.Speak([Console]::In.ReadToEnd())",
+                },
+                stdin: spoken,
+                timeoutMs: 60_000);
         // piper needs a voice model; set voiceSpeakCommand for it.
     }
 
