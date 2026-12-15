@@ -39,7 +39,12 @@ Options:
   -h, --help                       show this help
 
 Interactive commands:
-  /help  /models  /model <name>  /permissions  /audit  /clear  /exit
+  /help  /models  /model <name>  /permissions  /audit  /manage  /bg <task>  /jobs  /clear  /exit
+
+Prompt commands (type them as a task):
+  /debug [focus]    find and fix bugs, potential bugs and blockers
+  /ssh-debug [host] diagnose and repair SSH
+  /test  /review  /security  /optimize  /explain <x>  /install <tool>  /scan
 """;
 
     public static int Run(string[] args)
@@ -238,7 +243,7 @@ Interactive commands:
             case "browser-install":
                 return BrowserCheck(ui);
             case "install-extension":
-                return EditorIntegration.EnsureExtension(ui) ? 0 : 1;
+                return EditorIntegration.EnsureExtension(ui, force: true) ? 0 : 1;
             case "models":
                 if (!Bootstrap.ServerUp(config.OllamaUrl))
                 {
@@ -260,6 +265,7 @@ Interactive commands:
 
         if (desktop)
         {
+            AutoInstall(ui);
             Console.WriteLine("Opening the CodeLoop desktop UI...");
             if (GtkDesktopHost.TryRun(config, workdir, assumeYes))
                 return 0;
@@ -272,6 +278,8 @@ Interactive commands:
 
         var task = string.Join(" ", taskParts).Trim();
         var interactive = task.Length == 0;
+        if (interactive)
+            AutoInstall(ui);
         if (!EnsureReady(config, ui, interactive, assumeYes))
             return 1;
 
@@ -522,6 +530,7 @@ Interactive commands:
                         "/manage        update, repair or delete the app\n" +
                         "/bg <task>     run a task in the background\n" +
                         "/jobs          list background jobs\n" +
+                        "/debug /ssh-debug /test /review /security /optimize /explain /install /scan   AI task commands\n" +
                         "/clear         clear the screen\n" +
                         "/exit          quit",
                         ConsoleColor.Cyan);
@@ -639,6 +648,27 @@ Interactive commands:
         ui.Info($"Working directory: {workdir}");
         ui.Info($".NET runtime: {RuntimeInformation.FrameworkDescription}");
         return 0;
+    }
+
+    private static void AutoInstall(Ui ui)
+    {
+        try
+        {
+            var installation = Installation.Current();
+            var needsShortcuts =
+                !File.Exists(installation.LauncherPath) ||
+                (!OperatingSystem.IsWindows() && !File.Exists(installation.DesktopEntryPath));
+            if (needsShortcuts)
+            {
+                ui.Info("Installing CodeLoop launchers...");
+                ui.Info(installation.Repair());
+            }
+            EditorIntegration.EnsureExtension(ui, force: false);
+        }
+        catch (Exception ex)
+        {
+            ui.Warn("Automatic install skipped: " + ex.Message);
+        }
     }
 
     private static int Manage(Ui ui)

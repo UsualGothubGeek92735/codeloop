@@ -102,6 +102,16 @@ var tests = new List<(string Name, Action Body)>
         Assert(CommandRisk.RequiresAdmin("sudo apt-get install git"), "sudo needs admin");
         Assert(!CommandRisk.RequiresAdmin("echo hello"), "plain command needs no admin");
     }),
+    ("slash commands expand into tasks", () =>
+    {
+        var debug = SlashCommands.Expand("/debug file paths");
+        Assert(debug.Contains("Debug this project"), "debug prompt");
+        Assert(debug.Contains("file paths"), "focus preserved");
+        var ssh = SlashCommands.Expand("/ssh-debug box");
+        Assert(ssh.Contains("ssh_status"), "ssh debug uses ssh_status");
+        Assert(ssh.Contains("box"), "host preserved");
+        Assert(SlashCommands.Expand("/exit") == "/exit", "unknown commands pass through");
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");

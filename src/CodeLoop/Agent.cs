@@ -102,6 +102,7 @@ If there are no real issues, reply exactly:
 
     public string Run(string task)
     {
+        task = SlashCommands.Expand(task);
         var systemPrompt = SystemPromptTemplate.Replace("{tool_docs}", _tools.Docs());
         if (!string.IsNullOrWhiteSpace(_projectInstructions))
         {

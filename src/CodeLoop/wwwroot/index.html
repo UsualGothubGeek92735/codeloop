@@ -427,8 +427,8 @@
         <h1>What should we build?</h1>
         <p>CodeLoop can run commands, edit files, use SSH, search the web and drive a browser.</p>
         <div class="suggestions">
-          <button data-prompt="Inspect this project and suggest the highest-impact improvements.">Inspect this project</button>
-          <button data-prompt="Run the test suite and fix any failures.">Run the tests</button>
+          <button data-prompt="/debug">Debug this project</button>
+          <button data-prompt="/ssh-debug">Debug SSH</button>
           <button data-prompt="Summarize the files in this directory.">Summarize this folder</button>
           <button data-prompt="Search the web for the latest .NET 10 release notes and summarize them.">Search the web</button>
         </div>
@@ -447,7 +447,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
         </button>
       </div>
-      <div class="hint">Enter to send · Shift+Enter for a new line · risky actions ask before running</div>
+      <div class="hint">Enter to send · Shift+Enter for a new line · try /debug or /ssh-debug · risky actions ask first</div>
     </footer>
   </main>
 </div>

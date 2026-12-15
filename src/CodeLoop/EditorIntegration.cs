@@ -81,7 +81,7 @@ public static class EditorIntegration
         if (Detect() is { } editor)
         {
             ui.Success($"Editor: {editor}");
-            EnsureExtension(ui);
+            EnsureExtension(ui, force: false);
             return true;
         }
 
@@ -90,7 +90,7 @@ public static class EditorIntegration
             return false;
         var installed = InstallVsCode(ui);
         if (installed)
-            EnsureExtension(ui);
+            EnsureExtension(ui, force: false);
         return installed;
     }
 
@@ -105,7 +105,7 @@ public static class EditorIntegration
     }
 
     /// <summary>Installs the CodeLoop extension embedded in this executable.</summary>
-    public static bool EnsureExtension(Ui ui)
+    public static bool EnsureExtension(Ui ui, bool force = true)
     {
         var code = FindVsCodeCli();
         if (code is null)
@@ -113,6 +113,9 @@ public static class EditorIntegration
             ui.Info("VS Code was not found; skipping the CodeLoop extension.");
             return false;
         }
+
+        if (!force && ExtensionInstalled(code))
+            return true;
 
         var vsix = ExtractVsix();
         if (vsix is null)
@@ -124,7 +127,10 @@ public static class EditorIntegration
         try
         {
             ui.Info("Installing the CodeLoop VS Code extension...");
-            var result = Exec.Interactive(code, new[] { "--install-extension", vsix, "--force" });
+            var args = force
+                ? new[] { "--install-extension", vsix, "--force" }
+                : new[] { "--install-extension", vsix };
+            var result = Exec.Interactive(code, args);
             if (result == 0)
             {
                 ui.Success("CodeLoop VS Code extension installed.");
@@ -137,6 +143,12 @@ public static class EditorIntegration
         {
             try { File.Delete(vsix); } catch { /* ignore */ }
         }
+    }
+
+    private static bool ExtensionInstalled(string code)
+    {
+        var result = Exec.Capture(code, new[] { "--list-extensions" }, timeoutMs: 20_000);
+        return result.Stdout.Contains("codeloop.codeloop", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ExtractVsix()

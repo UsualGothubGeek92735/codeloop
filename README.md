@@ -40,6 +40,8 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
   transcript, composer, approval dialogs) - no browser and no terminal. The launcher checks
   Ollama and the model first, then opens the AI app.
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
+- **Self-installing** - on first launch CodeLoop creates its launchers/desktop entry and
+  installs the embedded VS Code extension when VS Code is present, with no extra commands.
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
   [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion).
@@ -147,6 +149,25 @@ In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`,
 Desktop options: `--desktop-port <n>` picks the local port, `--no-browser` starts the UI
 server without opening a window, and `--headful` shows the browser used by browser tools.
 
+## Prompt commands
+
+Type these as a task in the terminal, desktop app, web UI or a background job - CodeLoop
+expands them into a detailed job for the agent:
+
+| Command | What it does |
+|---|---|
+| `/debug [focus]` | Find real bugs, potential bugs and blockers, fix them and re-run tests |
+| `/ssh-debug [host]` | Diagnose SSH client/key/config/agent/server and connectivity, then repair |
+| `/test` | Run the test suite and fix every failure |
+| `/review` | Review the current changes for bugs and regressions |
+| `/security` | Security review of the project |
+| `/optimize` | Find and fix real performance problems |
+| `/explain <thing>` | Explain code, a file or a concept |
+| `/install <tool>` | Install a development tool on this machine |
+| `/scan` | Scan this machine for available languages, tools and package managers |
+
+Unknown slash commands are passed to the AI unchanged.
+
 ## Desktop app
 
 `codeloop --desktop` opens CodeLoop in its own window:
@@ -184,6 +205,7 @@ agent engine as the terminal app.
 | `search_files` | Grep file contents with a regex |
 | `scan_environment` | Detect installed languages, runtimes, developer tools and package managers |
 | `install_tool` | Install a missing development tool (asks for approval) |
+| `ssh_status`, `app_status` | Diagnose SSH or the CodeLoop installation from inside the agent |
 | `ssh_exec` | Run a command on a remote computer (risky commands need approval) |
 | `ssh_send_file`, `ssh_download_file` | Copy files between computers over SCP |
 | `web_search`, `web_fetch` | Search the web and read pages |
@@ -312,6 +334,9 @@ The `vscode-extension/` folder contains the official extension. Every release bu
 
 1. download `codeloop-<version>.vsix` from Releases,
 2. `code --install-extension codeloop-<version>.vsix`.
+
+It is also embedded in the app: `codeloop install-extension` installs it, `codeloop setup`
+installs it alongside editor setup, and CodeLoop checks for it automatically on launch.
 
 It adds a CodeLoop chat panel, a terminal launcher, a background-jobs view, permission
 management and a status-bar shortcut.

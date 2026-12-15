@@ -143,7 +143,7 @@ public static class GtkDesktopHost
         AddClass(_sendButton, "send");
         gtk_box_pack_start(composer, _sendButton, false, false, 0);
         gtk_box_pack_start(main, composer, false, false, 0);
-        var hint = Label("Enter to send · risky actions ask before running", "hint", selectable: false);
+        var hint = Label("Enter to send · /debug and /ssh-debug are AI task commands · risky actions ask first", "hint", selectable: false);
         gtk_widget_set_halign(hint, 3);
         gtk_box_pack_start(main, hint, false, false, 0);
 
