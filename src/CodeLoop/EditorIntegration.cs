@@ -133,12 +133,17 @@ public static class EditorIntegration
                 ? new[] { "--install-extension", vsix, "--force" }
                 : new[] { "--install-extension", vsix };
             var result = Exec.Interactive(code, args);
-            if (result == 0)
+            var after = InstalledExtensionVersion(code);
+            var embedded = EmbeddedExtensionVersion();
+            if (result == 0 && after is not null &&
+                (embedded is null || CompareVersions(after, embedded) >= 0))
             {
                 ui.Success("CodeLoop VS Code extension installed.");
                 return true;
             }
-            ui.Warn("VS Code could not install the CodeLoop extension.");
+            ui.Warn(
+                $"VS Code did not update the extension (installed: {after ?? "unknown"}, " +
+                $"bundled: {embedded ?? "unknown"}).");
             return false;
         }
         finally
@@ -153,7 +158,21 @@ public static class EditorIntegration
         var embedded = EmbeddedExtensionVersion();
         if (installed is null)
             return false;
-        return embedded is null || installed == embedded;
+        return embedded is null || CompareVersions(installed, embedded) >= 0;
+    }
+
+    private static int CompareVersions(string left, string right)
+    {
+        var leftParts = left.Split('.');
+        var rightParts = right.Split('.');
+        for (var index = 0; index < Math.Max(leftParts.Length, rightParts.Length); index++)
+        {
+            var leftValue = index < leftParts.Length && int.TryParse(leftParts[index], out var a) ? a : 0;
+            var rightValue = index < rightParts.Length && int.TryParse(rightParts[index], out var b) ? b : 0;
+            if (leftValue != rightValue)
+                return leftValue.CompareTo(rightValue);
+        }
+        return 0;
     }
 
     private static string? InstalledExtensionVersion(string code)

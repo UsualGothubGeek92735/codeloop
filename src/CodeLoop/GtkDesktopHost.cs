@@ -27,7 +27,25 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnAudit = (_, _) => ShowAudit();
     private static readonly WidgetCallback OnSsh = (_, _) => ShowInfo("SSH status", SshSetup.StatusReport());
     private static readonly WidgetCallback OnManage = (_, _) => ShowManage();
+    private static readonly (string Label, string Prompt)[] SuggestionItems =
+    {
+        ("Debug", "/debug"),
+        ("SSH debug", "/ssh-debug"),
+        ("Run tests", "/test"),
+        ("Explain folder", "/explain the files in this folder"),
+    };
+
     private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
+    private static readonly WidgetCallback OnCopy = (_, _) => CopyLastAnswer();
+    private static readonly WidgetCallback OnSuggestion = (_, data) =>
+    {
+        var index = data.ToInt32();
+        if (index < 0 || index >= SuggestionItems.Length)
+            return;
+        gtk_entry_set_text(_entry, SuggestionItems[index].Prompt);
+        gtk_widget_grab_focus(_entry);
+        SendMessage();
+    };
     private static readonly IdleCallback OnIdle = InvokeIdle;
 
     private static IntPtr _window;
@@ -38,6 +56,8 @@ public static class GtkDesktopHost
     private static IntPtr _spinner;
     private static IntPtr _statusLabel;
     private static IntPtr _modelLabel;
+    private static IntPtr _suggestions;
+    private static string _lastAssistantText = "";
     private static readonly List<IntPtr> ChatWidgets = new();
     private static Config _config = new();
     private static string _workdir = ".";
@@ -117,13 +137,16 @@ public static class GtkDesktopHost
         var header = gtk_box_new(1, 8);
         AddClass(header, "header");
         gtk_box_pack_start(main, header, false, false, 0);
-        gtk_box_pack_start(header, Label("<b>Agent</b>", null, selectable: false), false, false, 0);
+        gtk_box_pack_start(header, Label("<b>CodeLoop</b>", null, selectable: false), false, false, 0);
         _spinner = gtk_spinner_new();
         gtk_widget_hide(_spinner);
-        gtk_box_pack_start(header, _spinner, false, false, 0);
         _statusLabel = Label("Ready", "status", selectable: false);
-        gtk_widget_set_halign(_statusLabel, 2);
-        gtk_box_pack_end(header, _statusLabel, true, true, 0);
+        var headerRight = gtk_box_new(1, 8);
+        gtk_box_pack_end(header, headerRight, false, false, 0);
+        gtk_box_pack_start(headerRight, _spinner, false, false, 0);
+        gtk_box_pack_start(headerRight, _statusLabel, false, false, 0);
+        gtk_box_pack_start(headerRight, Button("New", OnNewChat), false, false, 0);
+        gtk_box_pack_start(headerRight, Button("Copy", OnCopy), false, false, 0);
 
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
@@ -135,6 +158,16 @@ public static class GtkDesktopHost
         gtk_widget_set_margin_bottom(_chatBox, 14);
         gtk_container_add(_chatScrolled, _chatBox);
         gtk_box_pack_start(main, _chatScrolled, true, true, 0);
+
+        _suggestions = gtk_box_new(1, 6);
+        AddClass(_suggestions, "suggestions");
+        gtk_box_pack_start(main, _suggestions, false, false, 0);
+        for (var index = 0; index < SuggestionItems.Length; index++)
+        {
+            var chip = gtk_button_new_with_label(SuggestionItems[index].Label);
+            g_signal_connect_data(chip, "clicked", Fp(OnSuggestion), new IntPtr(index), IntPtr.Zero, 0);
+            gtk_box_pack_start(_suggestions, chip, false, false, 0);
+        }
 
         var composer = gtk_box_new(0, 8);
         AddClass(composer, "composer");
@@ -151,7 +184,8 @@ public static class GtkDesktopHost
         gtk_box_pack_start(main, hint, false, false, 0);
 
         AddChat("assistant", MarkdownToPango(
-            "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"));
+            "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"),
+            role: "◆ CodeLoop");
     }
 
     private static void Preflight()
@@ -206,7 +240,8 @@ public static class GtkDesktopHost
         if (string.IsNullOrEmpty(text))
             return;
         gtk_entry_set_text(_entry, "");
-        AddChat("user", Escape(text), alignEnd: true);
+        gtk_widget_hide(_suggestions);
+        AddChat("user", Escape(text), alignEnd: true, role: "You");
         SetBusy(true);
 
         var session = new DesktopSession(_config, _workdir, _assumeYes);
@@ -219,7 +254,8 @@ public static class GtkDesktopHost
                 var answer = agent.Run(text);
                 Post(() =>
                 {
-                    AddChat("assistant", MarkdownToPango(answer));
+                    _lastAssistantText = answer;
+                    AddChat("assistant", MarkdownToPango(answer), role: "◆ CodeLoop");
                     SetBusy(false);
                 });
             }
@@ -263,7 +299,26 @@ public static class GtkDesktopHost
         foreach (var widget in ChatWidgets)
             gtk_widget_destroy(widget);
         ChatWidgets.Clear();
-        AddChat("assistant", MarkdownToPango("New chat. What should we build?"));
+        _lastAssistantText = "";
+        gtk_widget_show(_suggestions);
+        AddChat("assistant", MarkdownToPango("New chat. What should we build?"), role: "◆ CodeLoop");
+    }
+
+    private static void CopyLastAnswer()
+    {
+        if (string.IsNullOrEmpty(_lastAssistantText))
+            return;
+        try
+        {
+            var atom = gdk_atom_intern("CLIPBOARD", 0);
+            var clipboard = gtk_clipboard_get(atom);
+            gtk_clipboard_set_text(clipboard, _lastAssistantText, -1);
+            SetStatus("Copied");
+        }
+        catch
+        {
+            // Clipboard can be unavailable in headless sessions.
+        }
     }
 
     private static void ShowAudit()
@@ -360,8 +415,18 @@ public static class GtkDesktopHost
 
     // ---------------------------------------------------------------- chat rendering
 
-    private static void AddChat(string cssClass, string markup, bool alignEnd = false)
+    private static void AddChat(string cssClass, string markup, bool alignEnd = false, string? role = null)
     {
+        if (role is not null)
+        {
+            var header = Label(role, "role", selectable: false);
+            if (alignEnd)
+                gtk_widget_set_halign(header, 2);
+            gtk_box_pack_start(_chatBox, header, false, false, 0);
+            gtk_widget_show(header);
+            ChatWidgets.Add(header);
+        }
+
         var label = gtk_label_new(null);
         gtk_label_set_markup(label, markup);
         gtk_label_set_line_wrap(label, 1);
@@ -374,6 +439,27 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_chatBox, label, false, false, 0);
         gtk_widget_show(label);
         ChatWidgets.Add(label);
+        ScrollToBottom();
+    }
+
+    private static void AddObservation(string text)
+    {
+        var isError = text.StartsWith("ERROR", StringComparison.Ordinal) ||
+                      text.StartsWith("DENIED", StringComparison.Ordinal) ||
+                      text.StartsWith("BLOCKED", StringComparison.Ordinal);
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var preview = string.Join('\n', lines.Take(12).Select(line => Trim(line, 150)));
+        if (lines.Length > 12)
+            preview += $"\n… {lines.Length - 12} more line(s)";
+
+        var expander = gtk_expander_new(isError ? "error details" : $"output · {lines.Length} line(s)");
+        gtk_expander_set_expanded(expander, isError ? 1 : 0);
+        var label = Label(Escape(preview), "observation-text");
+        gtk_container_add(expander, label);
+        AddClass(expander, "expander");
+        gtk_box_pack_start(_chatBox, expander, false, false, 0);
+        gtk_widget_show_all(expander);
+        ChatWidgets.Add(expander);
         ScrollToBottom();
     }
 
@@ -474,14 +560,7 @@ public static class GtkDesktopHost
                 $"◆ <b>{Escape(name)}</b>  <span foreground=\"#8b9bb4\">{Escape(Trim(rendered, 160))}</span>"));
         }
 
-        public void Observation(string text)
-        {
-            var lines = text.Replace("\r\n", "\n").Split('\n');
-            var preview = string.Join('\n', lines.Take(8).Select(line => Trim(line, 140)));
-            if (lines.Length > 8)
-                preview += $"\n… {lines.Length - 8} more line(s)";
-            Post(() => AddChat("observation", Escape(preview)));
-        }
+        public void Observation(string text) => Post(() => AddObservation(text));
 
         public bool Confirm(string question)
         {
@@ -586,6 +665,12 @@ label { color: #e8eef8; }
 .error { color: #f87171; font-size: 12px; margin-left: 4px; }
 .composer { padding: 10px 18px 16px; }
 .hint { color: #5b6b84; font-size: 10px; padding-bottom: 12px; }
+.role { color: #5b6b84; font-size: 9px; font-weight: 700; margin-top: 6px; }
+.suggestions { padding: 0 18px 8px; }
+.suggestions button { font-size: 11px; padding: 3px 12px; border-radius: 999px; }
+.header button { font-size: 11px; padding: 3px 9px; }
+.expander { margin-left: 22px; }
+.observation-text { color: #8b9bb4; font-family: monospace; font-size: 11px; }
 .send {
   background-image: linear-gradient(135deg, #22d3ee, #a78bfa);
   color: #041018; font-weight: 700; border: none; border-radius: 8px;
@@ -658,6 +743,10 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern IntPtr gtk_spinner_new();
     [DllImport(Gtk)] private static extern void gtk_spinner_start(IntPtr spinner);
     [DllImport(Gtk)] private static extern void gtk_spinner_stop(IntPtr spinner);
+    [DllImport(Gtk)] private static extern IntPtr gtk_expander_new(string label);
+    [DllImport(Gtk)] private static extern void gtk_expander_set_expanded(IntPtr expander, int expanded);
+    [DllImport(Gtk)] private static extern IntPtr gtk_clipboard_get(IntPtr atom);
+    [DllImport(Gtk)] private static extern void gtk_clipboard_set_text(IntPtr clipboard, string text, int length);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_new();
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_add_button(IntPtr dialog, string text, int responseId);
@@ -684,6 +773,7 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_bottom(IntPtr widget, int margin);
 
     [DllImport(Gdk)] private static extern IntPtr gdk_screen_get_default();
+    [DllImport(Gdk)] private static extern IntPtr gdk_atom_intern(string atomName, int onlyIfExists);
 
     [DllImport(GObject, CharSet = CharSet.Ansi)]
     private static extern ulong g_signal_connect_data(
