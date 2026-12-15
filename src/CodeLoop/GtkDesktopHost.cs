@@ -37,6 +37,7 @@ public static class GtkDesktopHost
 
     private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
     private static readonly WidgetCallback OnCopy = (_, _) => CopyLastAnswer();
+    private static readonly WidgetCallback OnVoice = (_, _) => ToggleVoice();
     private static readonly WidgetCallback OnSuggestion = (_, data) =>
     {
         var index = data.ToInt32();
@@ -58,6 +59,7 @@ public static class GtkDesktopHost
     private static IntPtr _modelLabel;
     private static IntPtr _suggestions;
     private static string _lastAssistantText = "";
+    private static CancellationTokenSource? _voiceCancellation;
     private static readonly List<IntPtr> ChatWidgets = new();
     private static Config _config = new();
     private static string _workdir = ".";
@@ -124,6 +126,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 6);
 
         gtk_box_pack_start(sidebar, Button("New chat", OnNewChat), false, false, 0);
+        gtk_box_pack_start(sidebar, Button("Voice chat", OnVoice), false, false, 0);
         gtk_box_pack_start(sidebar, Button("Permissions", OnPermissions), false, false, 0);
         gtk_box_pack_start(sidebar, Button("Audit log", OnAudit), false, false, 0);
         gtk_box_pack_start(sidebar, Button("SSH status", OnSsh), false, false, 0);
@@ -304,9 +307,64 @@ public static class GtkDesktopHost
         AddChat("assistant", MarkdownToPango("New chat. What should we build?"), role: "◆ CodeLoop");
     }
 
-    private static void CopyLastAnswer()
+    private static void ToggleVoice()
     {
-        if (string.IsNullOrEmpty(_lastAssistantText))
+        if (_voiceCancellation is not null)
+        {
+            _voiceCancellation.Cancel();
+            _voiceCancellation.Dispose();
+            _voiceCancellation = null;
+            AddChat("tool", "<b>voice</b> stopped");
+            return;
+        }
+
+        var backends = Voice.Detect(_config);
+        if (!backends.ReadyForChat)
+        {
+            ShowInfo("Voice chat", backends.Details);
+            return;
+        }
+
+        _voiceCancellation = new CancellationTokenSource();
+        var token = _voiceCancellation.Token;
+        AddChat(
+            "tool",
+            $"<b>voice</b> listening for \"{Escape(_config.WakeWord)}\" - click Voice chat again to stop");
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Voice.RunSession(
+                    _config,
+                    message => Post(() => AddChat("thought", Escape(message))),
+                    prompt =>
+                    {
+                        var session = new DesktopSession(_config, _workdir, _assumeYes);
+                        var agentUi = new GtkAgentUi();
+                        var agent = session.CreateAgent(agentUi);
+                        var answer = agent.Run(prompt);
+                        Post(() =>
+                        {
+                            _lastAssistantText = answer;
+                            AddChat("assistant", MarkdownToPango(answer), role: "◆ CodeLoop");
+                        });
+                        return answer;
+                    },
+                    token);
+            }
+            finally
+            {
+                Post(() =>
+                {
+                    _voiceCancellation?.Dispose();
+                    _voiceCancellation = null;
+                });
+            }
+        });
+    }
+
+    private static void CopyLastAnswer()
+    {        if (string.IsNullOrEmpty(_lastAssistantText))
             return;
         try
         {

@@ -12,6 +12,9 @@ public sealed class Config
     public bool AutoApprove { get; set; }
     public bool BrowserHeadless { get; set; } = true;
     public bool OpenEditorOnWrite { get; set; } = true;
+    public string WakeWord { get; set; } = "CodeLoop";
+    public string VoiceListenCommand { get; set; } = "";
+    public string VoiceSpeakCommand { get; set; } = "";
     public int? NumCtx { get; set; }
 }
 

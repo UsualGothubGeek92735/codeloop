@@ -12,6 +12,8 @@ Usage:
   codeloop launch                  check Ollama and the model, then open the AI app
   codeloop bg "<task>"             run a task in the background (keeps running after exit)
   codeloop jobs [id]               list background jobs or show one
+  codeloop voice                   voice chat (say the wake word to start a new chat)
+  codeloop voice-debug             show microphone and speech tool status
   codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
@@ -66,7 +68,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -246,6 +248,27 @@ Prompt commands (type them as a task):
             }
             case "worker":
                 return Worker(config, taskParts.FirstOrDefault() ?? "");
+            case "voice":
+            {
+                if (!EnsureReady(config, ui, interactive: true, assumeYes))
+                    return 1;
+                var voicePermissions = PermissionsStore.Load();
+                var voicePolicy = new PermissionPolicy(voicePermissions, workdir);
+                var voiceAudit = new AuditLog();
+                var (_, voiceAgent) = BuildRuntime(config, ui, workdir, voicePolicy, voiceAudit);
+                return Voice.RunSession(
+                    config,
+                    message => ui.Info(message),
+                    prompt =>
+                    {
+                        var answer = voiceAgent.Run(prompt);
+                        ui.Final(answer);
+                        return answer;
+                    });
+            }
+            case "voice-debug":
+                ui.Panel("Voice", Voice.Detect(config).Details);
+                return 0;
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
@@ -544,6 +567,8 @@ Prompt commands (type them as a task):
                         "/manage        update, repair or delete the app\n" +
                         "/bg <task>     run a task in the background\n" +
                         "/jobs          list background jobs\n" +
+                        "/voice         voice chat (wake word starts a new chat)\n" +
+                        "/voice-debug   microphone and speech tool status\n" +
                         "/debug /ssh-debug /test /review /security /optimize /explain /install /scan   AI task commands\n" +
                         "/clear         clear the screen\n" +
                         "/exit          quit",
@@ -569,6 +594,20 @@ Prompt commands (type them as a task):
                     continue;
                 case "/jobs":
                     ui.Panel("Background jobs", BackgroundJobs.FormatList());
+                    continue;
+                case "/voice-debug":
+                    ui.Panel("Voice", Voice.Detect(config).Details);
+                    continue;
+                case "/voice":
+                    Voice.RunSession(
+                        config,
+                        message => ui.Info(message),
+                        prompt =>
+                        {
+                            var answer = agent.Run(prompt);
+                            ui.Final(answer);
+                            return answer;
+                        });
                     continue;
                 case "/audit":
                 {

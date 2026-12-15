@@ -1,0 +1,304 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace CodeLoop;
+
+public sealed record VoiceBackends(
+    string? Recorder,
+    string? Transcriber,
+    string? Speaker,
+    bool CaptureDevice,
+    string Details)
+{
+    public bool ReadyForChat =>
+        Recorder is not null && CaptureDevice && Transcriber is not null;
+}
+
+/// <summary>
+/// Voice chat: records with the system recorder, transcribes with a local
+/// speech-to-text tool, and speaks replies with a local text-to-speech tool.
+/// The wake word starts a new voice conversation.
+/// </summary>
+public static class Voice
+{
+    public static VoiceBackends Detect(Config config)
+    {
+        var recorder = OperatingSystem.IsLinux()
+            ? Exec.FindOnPath("arecord") ?? Exec.FindOnPath("pw-record") ?? Exec.FindOnPath("rec")
+            : Exec.FindOnPath("rec") ?? Exec.FindOnPath("ffmpeg");
+
+        var capture = HasCaptureDevice(recorder);
+        var transcriber = !string.IsNullOrWhiteSpace(config.VoiceListenCommand)
+            ? "configured"
+            : Exec.FindOnPath("whisper") is not null
+                ? "whisper"
+                : Exec.FindOnPath("whisper-cli") is not null
+                    ? "whisper-cli"
+                    : Exec.FindOnPath("vosk-transcriber") is not null
+                        ? "vosk-transcriber"
+                        : null;
+        var speaker = !string.IsNullOrWhiteSpace(config.VoiceSpeakCommand)
+            ? "configured"
+            : Exec.FindOnPath("espeak-ng") is not null
+                ? "espeak-ng"
+                : Exec.FindOnPath("espeak") is not null
+                    ? "espeak"
+                    : Exec.FindOnPath("say") is not null
+                        ? "say"
+                        : Exec.FindOnPath("piper") is not null
+                            ? "piper"
+                            : null;
+
+        var details = string.Join(
+            Environment.NewLine,
+            $"wake word:      {config.WakeWord}",
+            $"recorder:       {recorder ?? "not found (install arecord, pipewire or sox)"}",
+            $"microphone:     {(capture ? "detected" : "NOT detected (no capture device)")}",
+            $"speech-to-text: {transcriber ?? "not found (install whisper/vosk or set voiceListenCommand)"}",
+            $"text-to-speech: {speaker ?? "not found (install espeak-ng/piper or set voiceSpeakCommand)"}");
+        return new VoiceBackends(recorder, transcriber, speaker, capture, details);
+    }
+
+    private static bool HasCaptureDevice(string? recorder)
+    {
+        if (recorder is null)
+            return false;
+        if (!OperatingSystem.IsLinux())
+            return true;
+        if (Path.GetFileName(recorder).StartsWith("arecord", StringComparison.Ordinal))
+        {
+            var result = Exec.Capture(recorder, new[] { "-l" }, timeoutMs: 5000);
+            return result.Stdout.Contains("card ", StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    }
+
+    public static bool ContainsWakeWord(string text, string wakeWord)
+    {
+        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(wakeWord))
+            return false;
+        var haystack = Normalize(text);
+        var needle = Normalize(wakeWord);
+        return needle.Length > 0 && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string StripWakeWord(string text, string wakeWord)
+    {
+        if (string.IsNullOrWhiteSpace(wakeWord))
+            return text.Trim();
+        var pattern = string.Join(@"\s*", wakeWord.Select(character => Regex.Escape(character.ToString())));
+        var stripped = Regex.Replace(text, pattern, "", RegexOptions.IgnoreCase);
+        stripped = Regex.Replace(
+            stripped,
+            @"^\s*(hey|hi|ok|okay|yo|hello)[\s,!.]+",
+            "",
+            RegexOptions.IgnoreCase);
+        return stripped.Trim(' ', ',', '.', '!', '?');
+    }
+
+    private static string Normalize(string value) =>
+        new(value.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+
+    /// <summary>Blocks while listening. Ctrl+C (or the cancellation token) stops it.</summary>
+    public static int RunSession(
+        Config config,
+        Action<string> say,
+        Func<string, string> ask,
+        CancellationToken cancellation = default)
+    {
+        var backends = Detect(config);
+        say(backends.Details);
+        if (!backends.ReadyForChat)
+        {
+            say("Voice chat is not available yet. Install a microphone and the missing tools above, then try again.");
+            return 1;
+        }
+
+        var stop = false;
+        ConsoleCancelEventHandler handler = (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            stop = true;
+        };
+        var handlerAttached = false;
+        try
+        {
+            try { Console.CancelKeyPress += handler; handlerAttached = true; } catch { /* no console */ }
+
+            var activeUntil = DateTime.MinValue;
+            say($"Listening. Say \"{config.WakeWord}\" to start a new voice chat. Ctrl+C stops.");
+            while (!stop && !cancellation.IsCancellationRequested)
+            {
+                var heard = Listen(config, backends, seconds: 4);
+                if (string.IsNullOrWhiteSpace(heard))
+                    continue;
+                heard = heard.Trim();
+                say($"heard: {heard}");
+
+                if (ContainsWakeWord(heard, config.WakeWord))
+                {
+                    activeUntil = DateTime.UtcNow.AddSeconds(60);
+                    var remainder = StripWakeWord(heard, config.WakeWord);
+                    say("Wake word detected - starting a new voice chat.");
+                    if (remainder.Length == 0)
+                    {
+                        Speak("I'm listening.", config, backends);
+                        continue;
+                    }
+                    heard = remainder;
+                }
+                else if (DateTime.UtcNow > activeUntil)
+                {
+                    continue;
+                }
+
+                activeUntil = DateTime.UtcNow.AddSeconds(60);
+                var answer = ask(heard);
+                Speak(answer, config, backends);
+            }
+        }
+        finally
+        {
+            if (handlerAttached)
+                Console.CancelKeyPress -= handler;
+        }
+        return 0;
+    }
+
+    public static string? Listen(Config config, VoiceBackends backends, int seconds)
+    {
+        if (backends.Recorder is null || !backends.CaptureDevice || backends.Transcriber is null)
+            return null;
+
+        var file = Path.Combine(
+            Path.GetTempPath(),
+            "codeloop-voice-" + Guid.NewGuid().ToString("N") + ".wav");
+        try
+        {
+            var record = Record(backends.Recorder, file, seconds);
+            if (record.Code != 0 && !File.Exists(file))
+                return null;
+            return Transcribe(config, file, backends.Transcriber);
+        }
+        finally
+        {
+            try { File.Delete(file); } catch { /* ignore */ }
+        }
+    }
+
+    private static (int Code, string Stdout, string Stderr) Record(
+        string recorder,
+        string file,
+        int seconds)
+    {
+        var name = Path.GetFileName(recorder);
+        if (name.StartsWith("arecord", StringComparison.Ordinal))
+        {
+            return Exec.Capture(
+                recorder,
+                new[] { "-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", seconds.ToString(), file },
+                timeoutMs: (seconds + 5) * 1000);
+        }
+        if (name.StartsWith("pw-record", StringComparison.Ordinal))
+        {
+            return Exec.Capture(
+                recorder,
+                new[] { "--rate", "16000", "--channels", "1", file },
+                timeoutMs: seconds * 1000);
+        }
+        return Exec.Capture(
+            recorder,
+            new[] { "-q", "-r", "16000", "-c", "1", file, "trim", "0", seconds.ToString() },
+            timeoutMs: (seconds + 5) * 1000);
+    }
+
+    private static string? Transcribe(Config config, string file, string? transcriber)
+    {
+        if (!string.IsNullOrWhiteSpace(config.VoiceListenCommand))
+            return RunTemplate(config.VoiceListenCommand, file);
+
+        var executable = transcriber is null ? null : Exec.FindOnPath(transcriber);
+        if (executable is null)
+            return null;
+
+        if (transcriber == "whisper")
+        {
+            var directory = Path.GetDirectoryName(file)!;
+            var baseName = Path.GetFileNameWithoutExtension(file);
+            Exec.Capture(
+                executable,
+                new[] { file, "--model", "base", "--output_format", "txt", "--output_dir", directory },
+                timeoutMs: 300_000);
+            var textPath = Path.Combine(directory, baseName + ".txt");
+            return File.Exists(textPath) ? File.ReadAllText(textPath).Trim() : null;
+        }
+        if (transcriber == "whisper-cli")
+        {
+            var model = Environment.GetEnvironmentVariable("CODELOOP_WHISPER_MODEL");
+            if (string.IsNullOrEmpty(model))
+                return null;
+            var result = Exec.Capture(
+                executable,
+                new[] { "-m", model, "-f", file, "-nt" },
+                timeoutMs: 300_000);
+            return result.Stdout.Trim();
+        }
+        if (transcriber == "vosk-transcriber")
+        {
+            var model = Environment.GetEnvironmentVariable("CODELOOP_VOSK_MODEL");
+            if (string.IsNullOrEmpty(model))
+                return null;
+            var result = Exec.Capture(
+                executable,
+                new[] { "-i", file, "-m", model },
+                timeoutMs: 300_000);
+            return result.Stdout.Trim();
+        }
+        return null;
+    }
+
+    private static string RunTemplate(string template, string file)
+    {
+        var directory = Path.GetDirectoryName(file) ?? ".";
+        var baseName = Path.GetFileNameWithoutExtension(file);
+        var command = template
+            .Replace("{file}", QuoteForShell(file))
+            .Replace("{dir}", QuoteForShell(directory))
+            .Replace("{base}", baseName);
+        var result = RunShell(command, 300_000);
+        return result.Stdout.Trim();
+    }
+
+    public static void Speak(string text, Config config, VoiceBackends backends)
+    {
+        if (string.IsNullOrWhiteSpace(text) || backends.Speaker is null)
+            return;
+
+        var spoken = text.Length > 1200 ? text[..1200] : text;
+        if (!string.IsNullOrWhiteSpace(config.VoiceSpeakCommand))
+        {
+            RunShell(config.VoiceSpeakCommand.Replace("{text}", QuoteForShell(spoken)), 60_000);
+            return;
+        }
+
+        var executable = Exec.FindOnPath(backends.Speaker);
+        if (executable is null)
+            return;
+        if (backends.Speaker is "espeak-ng" or "espeak")
+            Exec.Capture(executable, new[] { "-s", "160", spoken }, timeoutMs: 60_000);
+        else if (backends.Speaker == "say")
+            Exec.Capture(executable, new[] { spoken }, timeoutMs: 60_000);
+        // piper needs a voice model; set voiceSpeakCommand for it.
+    }
+
+    private static (int Code, string Stdout, string Stderr) RunShell(string command, int timeoutMs) =>
+        OperatingSystem.IsWindows()
+            ? Exec.Capture("cmd.exe", new[] { "/c", command }, timeoutMs: timeoutMs)
+            : Exec.Capture("/bin/sh", new[] { "-c", command }, timeoutMs: timeoutMs);
+
+    private static string QuoteForShell(string value) =>
+        OperatingSystem.IsWindows()
+            ? "\"" + value.Replace("\"", "\\\"") + "\""
+            : "'" + value.Replace("'", "'\\''") + "'";
+}

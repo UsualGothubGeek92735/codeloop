@@ -112,6 +112,13 @@ var tests = new List<(string Name, Action Body)>
         Assert(ssh.Contains("box"), "host preserved");
         Assert(SlashCommands.Expand("/exit") == "/exit", "unknown commands pass through");
     }),
+    ("wake word matching", () =>
+    {
+        Assert(Voice.ContainsWakeWord("hey code loop, write a poem", "CodeLoop"), "spaced wake word");
+        Assert(Voice.ContainsWakeWord("Hey Friday what's up", "Friday"), "custom wake word");
+        Assert(!Voice.ContainsWakeWord("hello there", "CodeLoop"), "no false match");
+        Assert(Voice.StripWakeWord("hey code loop write a poem", "CodeLoop") == "write a poem", "wake word stripped");
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");

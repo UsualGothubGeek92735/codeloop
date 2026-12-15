@@ -49,6 +49,8 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
   from its own menu (`codeloop manage` or the desktop app's Manage panel).
 - **Audit log** - every tool call is recorded with its decision and result preview.
 - **Project-aware** - reads `CODELOOP.md` or `AGENTS.md` from the working directory and follows it.
+- **Voice chat** - hands-free chat with a configurable wake word, using local speech-to-text
+  and text-to-speech backends.
 - **Self-review loop** - a strict reviewer pass checks the final answer against the task and
   the tool observations, lists concrete issues, and forces fixes before the message is shown.
 - **Cross-platform** - Windows, macOS and Linux, with self-contained archives in Releases.
@@ -139,12 +141,14 @@ run directly; risky commands (deletes, `sudo`, package installs, disk writes, se
 | `codeloop manage` | Update, repair/patch or delete the installation |
 | `codeloop bg "<task>"` | Run a task in the background (survives app exit) |
 | `codeloop jobs [id]` | List background jobs or show one job's log and result |
+| `codeloop voice` | Voice chat (wake word starts a new conversation) |
+| `codeloop voice-debug` | Show microphone and speech-tool status |
 | `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
 | `codeloop browser-install` | Check the browser used for automation |
 | `codeloop install-extension` | Install the bundled CodeLoop VS Code extension |
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
-`/manage`, `/bg <task>`, `/jobs`, `/clear`, `/exit`.
+`/manage`, `/bg <task>`, `/jobs`, `/voice`, `/voice-debug`, `/clear`, `/exit`.
 
 Desktop options: `--desktop-port <n>` picks the local port, `--no-browser` starts the UI
 server without opening a window, and `--headful` shows the browser used by browser tools.
@@ -263,7 +267,10 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "temperature": 0.2,
   "autoApprove": false,
   "browserHeadless": true,
-  "openEditorOnWrite": true
+  "openEditorOnWrite": true,
+  "wakeWord": "CodeLoop",
+  "voiceListenCommand": "",
+  "voiceSpeakCommand": ""
 }
 ```
 
@@ -341,6 +348,24 @@ installs it alongside editor setup, and CodeLoop checks for it automatically on 
 
 It adds a CodeLoop chat panel, a terminal launcher, a background-jobs view, permission
 management and a status-bar shortcut.
+
+## Voice chat
+
+`codeloop voice` (or `/voice` in the app) starts a hands-free conversation. Say the wake
+word - `CodeLoop` by default - to start a new voice chat; replies are spoken back. `Ctrl+C`
+stops listening. The wake word is editable in the companion app under **Voice → Wake word**,
+or with `"wakeWord"` in `config.json`.
+
+It needs:
+
+- a microphone and a recorder (`arecord`, `pw-record` or `sox`),
+- a local speech-to-text tool (`whisper`, `whisper-cli`, `vosk-transcriber`) or your own
+  `voiceListenCommand`,
+- a local text-to-speech tool (`espeak-ng`, `espeak`, macOS `say`) or your own
+  `voiceSpeakCommand`.
+
+`codeloop voice-debug` shows exactly what was detected. Command templates receive
+`{file}`, `{dir}` and `{base}` when listening, and `{text}` when speaking.
 
 ## How the self-review loop works
 
