@@ -95,6 +95,24 @@ public static class VoiceSetup
         : OperatingSystem.IsMacOS() ? "macos"
         : "linux");
 
+    public static bool EnsureTextToSpeech(Config config, Ui ui, bool assumeYes)
+    {
+        if (Voice.Detect(config).Speaker is not null)
+            return true;
+
+        var step = Plan().FirstOrDefault(item => item.Name == "Text to speech");
+        if (step is null)
+            return false;
+        if (step.Kind == VoiceInstallKind.Note)
+        {
+            ui.Info("Text to speech is built in on this platform.");
+            return false;
+        }
+
+        ui.Info($"{step.Name}: {step.Description}");
+        return RunStep(step, ui);
+    }
+
     public static bool EnsureVoice(Config config, Ui ui, bool assumeYes)
     {
         var backends = Voice.Detect(config);
@@ -118,7 +136,8 @@ public static class VoiceSetup
                 continue;
             }
             ui.Info($"{step.Name}: {step.Description}");
-            if (!assumeYes && !ui.Confirm("Install it now?"))
+            var automatic = step.Name == "Text to speech";
+            if (!automatic && !assumeYes && !ui.Confirm("Install it now?"))
                 continue;
             if (!RunStep(step, ui))
                 ui.Warn($"{step.Name} was not installed cleanly.");

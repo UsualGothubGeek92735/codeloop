@@ -66,6 +66,39 @@ public static class SshSetup
         return ok;
     }
 
+    /// <summary>
+    /// Non-interactive SSH basics for startup: verify the client, ensure ~/.ssh, a key,
+    /// a starter config and the agent key. Does not change the SSH server.
+    /// </summary>
+    public static bool EnsureBasics(Ui ui)
+    {
+        if (Exec.FindOnPath("ssh") is null)
+        {
+            ui.Warn("OpenSSH client not found. Run `codeloop ssh-setup` to install it.");
+            return false;
+        }
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var sshDir = Path.Combine(home, ".ssh");
+        try
+        {
+            Directory.CreateDirectory(sshDir);
+            SetMode(sshDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        catch (Exception ex)
+        {
+            ui.Warn($"Could not prepare {sshDir}: {ex.Message}");
+            return false;
+        }
+
+        var key = FindOrCreateKey(ui, sshDir);
+        if (key is null)
+            return false;
+        EnsureConfig(ui, sshDir);
+        AddToAgent(ui, key);
+        return true;
+    }
+
     /// <summary>Read-only SSH status used by `codeloop doctor`.</summary>
     public static string StatusReport()
     {

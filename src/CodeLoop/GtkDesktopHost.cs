@@ -197,6 +197,17 @@ public static class GtkDesktopHost
         {
             try
             {
+                SshSetup.EnsureBasics(new Ui());
+                var ssh = SshSetup.StatusReport().Replace(Environment.NewLine, "  ·  ");
+                Post(() => AddChat("thought", Escape("SSH: " + ssh)));
+            }
+            catch (Exception ex)
+            {
+                Post(() => AddChat("error", "SSH setup failed: " + Escape(ex.Message)));
+            }
+
+            try
+            {
                 if (!Bootstrap.ServerUp(_config.OllamaUrl))
                 {
                     Post(() => AddChat(

@@ -493,6 +493,14 @@ Prompt commands (type them as a task):
             return 1;
         }
 
+        ui.Info("Checking SSH...");
+        SshSetup.EnsureBasics(ui);
+        if (config.VoiceEnabled && Voice.Detect(config).Speaker is null)
+        {
+            ui.Info("No text-to-speech engine found; installing one...");
+            VoiceSetup.EnsureTextToSpeech(config, ui, assumeYes);
+        }
+
         ui.Success("Everything is ready. Opening CodeLoop...");
         ui.Info(BackgroundJobs.Summary());
         Thread.Sleep(300);
