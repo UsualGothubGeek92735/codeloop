@@ -247,7 +247,8 @@ public static class GtkDesktopHost
         });
     }
 
-    private static void SendMessage()    {
+    private static void SendMessage()
+    {
         if (_busy)
             return;
         var text = Marshal.PtrToStringUTF8(gtk_entry_get_text(_entry))?.Trim();
@@ -831,7 +832,7 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern int gtk_dialog_run(IntPtr dialog);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_css_provider_new();
-    [DllImport(Gtk)] private static extern int gtk_css_provider_load_from_data(IntPtr provider, string data, int length, IntPtr error);
+    [DllImport(Gtk)] private static extern int gtk_css_provider_load_from_data(IntPtr provider, string data, nint length, IntPtr error);
     [DllImport(Gtk)] private static extern IntPtr gtk_widget_get_style_context(IntPtr widget);
     [DllImport(Gtk)] private static extern void gtk_style_context_add_class(IntPtr context, string name);
     [DllImport(Gtk)] private static extern void gtk_style_context_add_provider_for_screen(IntPtr screen, IntPtr provider, uint priority);
