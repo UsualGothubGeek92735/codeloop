@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace CodeLoop;
 
@@ -114,7 +116,7 @@ public static class EditorIntegration
             return false;
         }
 
-        if (!force && ExtensionInstalled(code))
+        if (!force && ExtensionUpToDate(code))
             return true;
 
         var vsix = ExtractVsix();
@@ -145,10 +147,52 @@ public static class EditorIntegration
         }
     }
 
-    private static bool ExtensionInstalled(string code)
+    private static bool ExtensionUpToDate(string code)
     {
-        var result = Exec.Capture(code, new[] { "--list-extensions" }, timeoutMs: 20_000);
-        return result.Stdout.Contains("codeloop.codeloop", StringComparison.OrdinalIgnoreCase);
+        var installed = InstalledExtensionVersion(code);
+        var embedded = EmbeddedExtensionVersion();
+        if (installed is null)
+            return false;
+        return embedded is null || installed == embedded;
+    }
+
+    private static string? InstalledExtensionVersion(string code)
+    {
+        var result = Exec.Capture(code, new[] { "--list-extensions", "--show-versions" }, timeoutMs: 20_000);
+        foreach (var line in result.Stdout.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            const string prefix = "codeloop.codeloop@";
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return trimmed[prefix.Length..];
+        }
+        return null;
+    }
+
+    private static string? EmbeddedExtensionVersion()
+    {
+        try
+        {
+            var assembly = typeof(EditorIntegration).Assembly;
+            using var resource = assembly.GetManifestResourceStream("CodeLoop.codeloop.vsix");
+            if (resource is null)
+                return null;
+            using var memory = new MemoryStream();
+            resource.CopyTo(memory);
+            memory.Position = 0;
+            using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+            var manifest = archive.GetEntry("extension.vsixmanifest");
+            if (manifest is null)
+                return null;
+            using var reader = new StreamReader(manifest.Open());
+            var xml = reader.ReadToEnd();
+            var match = Regex.Match(xml, @"<Identity[^>]*Version=""([^""]+)""");
+            return match.Success ? match.Groups[1].Value : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string? ExtractVsix()

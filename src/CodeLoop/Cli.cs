@@ -652,6 +652,8 @@ Prompt commands (type them as a task):
 
     private static void AutoInstall(Ui ui)
     {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CODELOOP_NO_AUTOINSTALL")))
+            return;
         try
         {
             var installation = Installation.Current();
