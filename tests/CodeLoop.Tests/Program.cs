@@ -119,6 +119,11 @@ var tests = new List<(string Name, Action Body)>
         Assert(!Voice.ContainsWakeWord("hello there", "CodeLoop"), "no false match");
         Assert(Voice.StripWakeWord("hey code loop write a poem", "CodeLoop") == "write a poem", "wake word stripped");
     }),
+    ("hex transcript parsing", () =>
+    {
+        Assert(Voice.ExtractTranscript("hello world") == "hello world", "plain text");
+        Assert(Voice.ExtractTranscript("""{"transcript":"hi there"}""") == "hi there", "json transcript");
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");

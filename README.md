@@ -359,13 +359,15 @@ or with `"wakeWord"` in `config.json`.
 It needs:
 
 - a microphone and a recorder (`arecord`, `pw-record` or `sox`),
-- a local speech-to-text tool (`whisper`, `whisper-cli`, `vosk-transcriber`) or your own
-  `voiceListenCommand`,
+- a local speech-to-text tool (`hex` from the Hex dictation app, `whisper`, `whisper-cli`,
+  `vosk-transcriber`) or your own `voiceListenCommand`,
 - a local text-to-speech tool (`espeak-ng`, `espeak`, macOS `say`) or your own
   `voiceSpeakCommand`.
 
-`codeloop voice-debug` shows exactly what was detected. Command templates receive
-`{file}`, `{dir}` and `{base}` when listening, and `{text}` when speaking.
+`codeloop voice-debug` shows exactly what was detected. When [Hex](https://anoma.ly/hex) is
+installed, CodeLoop uses its local `hex transcribe` CLI automatically - it runs on-device with
+no account or cloud service. Command templates receive `{file}`, `{dir}` and `{base}` when
+listening, and `{text}` when speaking.
 
 ## How the self-review loop works
 

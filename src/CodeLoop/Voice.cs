@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace CodeLoop;
@@ -31,13 +32,15 @@ public static class Voice
         var capture = HasCaptureDevice(recorder);
         var transcriber = !string.IsNullOrWhiteSpace(config.VoiceListenCommand)
             ? "configured"
-            : Exec.FindOnPath("whisper") is not null
-                ? "whisper"
-                : Exec.FindOnPath("whisper-cli") is not null
-                    ? "whisper-cli"
-                    : Exec.FindOnPath("vosk-transcriber") is not null
-                        ? "vosk-transcriber"
-                        : null;
+            : Exec.FindOnPath("hex") is not null
+                ? "hex"
+                : Exec.FindOnPath("whisper") is not null
+                    ? "whisper"
+                    : Exec.FindOnPath("whisper-cli") is not null
+                        ? "whisper-cli"
+                        : Exec.FindOnPath("vosk-transcriber") is not null
+                            ? "vosk-transcriber"
+                            : null;
         var speaker = !string.IsNullOrWhiteSpace(config.VoiceSpeakCommand)
             ? "configured"
             : Exec.FindOnPath("espeak-ng") is not null
@@ -222,6 +225,14 @@ public static class Voice
         if (executable is null)
             return null;
 
+        if (transcriber == "hex")
+        {
+            // Hex is OpenCode's local dictation app. Its control CLI needs the app
+            // running, so start it if needed, then transcribe the WAV locally.
+            Exec.Capture(executable, new[] { "start" }, timeoutMs: 60_000);
+            var result = Exec.Capture(executable, new[] { "transcribe", file }, timeoutMs: 600_000);
+            return result.Code == 0 ? ExtractTranscript(result.Stdout) : null;
+        }
         if (transcriber == "whisper")
         {
             var directory = Path.GetDirectoryName(file)!;
@@ -258,8 +269,32 @@ public static class Voice
         return null;
     }
 
-    private static string RunTemplate(string template, string file)
+    public static string ExtractTranscript(string output)
     {
+        var text = output.Trim();
+        if (text.Length == 0)
+            return text;
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var name in new[] { "transcript", "text", "result" })
+                {
+                    if (document.RootElement.TryGetProperty(name, out var value) &&
+                        value.ValueKind == JsonValueKind.String)
+                        return value.GetString()?.Trim() ?? "";
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Plain-text output is the normal case.
+        }
+        return text;
+    }
+
+    private static string RunTemplate(string template, string file)    {
         var directory = Path.GetDirectoryName(file) ?? ".";
         var baseName = Path.GetFileNameWithoutExtension(file);
         var command = template
