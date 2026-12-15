@@ -20,6 +20,7 @@ Available tools:
 
 Rules:
 - Prefer tools over guessing. Inspect files before editing them.
+- For coding work, read the environment scan provided in the conversation first. If a compiler, runtime or package the task needs is missing, use install_tool to install it (it may ask for approval) or explain the limitation.
 - Use run_shell for commands on this computer.
 - Use ssh_exec for remote commands and ssh_send_file / ssh_download_file to move files between computers.
 - Keep commands non-interactive (no editors, pagers, or prompts).
@@ -28,6 +29,14 @@ Rules:
 - If a file does not exist, do not read it again: create it with write_file, or ask for the correct path after listing the directory.
 - Do not claim something happened unless a tool observation confirms it.
 - The final message must be concise and state what you did, what you verified, and anything the user needs to know.
+
+Example:
+user: create hello.py that prints hi and run it
+assistant: {"thought":"I need to create the file first.","tool":"write_file","args":{"path":"hello.py","content":"print('hi')\n"}}
+user: OBSERVATION from write_file: Wrote 10 chars to hello.py
+assistant: {"thought":"Now run it to verify.","tool":"run_shell","args":{"command":"python3 hello.py"}}
+user: OBSERVATION from run_shell: exit_code: 0 ... hi
+assistant: {"thought":"The output confirmed it works.","final":"Created hello.py and ran it; the output was hi."}
 """;
 
     private const string ReviewPromptTemplate = """
@@ -47,6 +56,7 @@ Check for:
 - contradictions with earlier observations
 - unsafe or irreversible actions done without need
 - missing verification (tests, re-reading the file, checking output)
+- unresolved tool errors: a tool failed and was never fixed or explained
 
 Reply with ONLY one JSON object:
 {"issues": ["concrete problem", ...], "revised_draft": "the improved final answer"}
@@ -111,6 +121,25 @@ If there are no real issues, reply exactly:
         var toolCalls = 0;
         var evidenceNudges = 0;
         var recentCalls = new List<string>();
+        var successfulTools = new HashSet<string>(StringComparer.Ordinal);
+
+        if (LooksLikeCodingTask(task) && _tools.Get("scan_environment") is not null)
+        {
+            try
+            {
+                _ui.ToolCall("scan_environment", Protocol.EmptyArgs);
+                var scan = _tools.Run("scan_environment", Protocol.EmptyArgs);
+                _ui.Observation(scan);
+                messages.Add(new ChatMessage(
+                    "user",
+                    "Environment scan (already performed for this machine). If something the task needs is missing, install it with install_tool:\n" +
+                    scan));
+            }
+            catch (ToolException ex)
+            {
+                messages.Add(new ChatMessage("user", "Environment scan failed: " + ex.Message));
+            }
+        }
 
         for (var step = 1; step <= _maxSteps; step++)
         {
@@ -135,19 +164,18 @@ If there are no real issues, reply exactly:
                 _ui.Thought(action.Thought);
             if (action.Final is not null)
             {
-                var claimsWork = System.Text.RegularExpressions.Regex.IsMatch(
-                    action.Final,
-                    @"(?i)\b(created|wrote|written|updated|fixed|ran|executed|installed|sent|copied|moved|renamed|deleted|removed|saved|downloaded|uploaded|patched|built|tested|committed|pushed)\b");
-                if (toolCalls == 0 && evidenceNudges == 0 && claimsWork)
+                var missingEvidence = MissingEvidence(action.Final, successfulTools);
+                if (missingEvidence is not null && evidenceNudges < 2)
                 {
                     evidenceNudges++;
-                    _ui.Warn("The model claimed work was done without using any tool; asking it to do the work first.");
+                    _ui.Warn($"The model claimed {missingEvidence} without the matching tool; asking it to do the work first.");
                     messages.Add(new ChatMessage(
                         "user",
-                        "Your final answer claims that work was done, but you have not used any tool in this task. Actually do the work with the appropriate tool(s), verify the result, and then give the final answer."));
+                        $"Your final answer claims {missingEvidence}, but there is no successful tool result in this conversation proving it. " +
+                        "Actually do the work with the appropriate tool(s), verify the result, and then give the final answer."));
                     continue;
                 }
-                return Review(task, messages, action.Final);
+                return Review(task, messages, action.Final, successfulTools);
             }
 
             if (action.Tool is null)
@@ -220,6 +248,10 @@ If there are no real issues, reply exactly:
             _audit?.Record(action.Tool, action.Args, observation, decision, reason);
             _ui.Observation(observation);
             toolCalls++;
+            if (!observation.StartsWith("ERROR", StringComparison.Ordinal) &&
+                !observation.StartsWith("DENIED", StringComparison.Ordinal) &&
+                !observation.StartsWith("BLOCKED", StringComparison.Ordinal))
+                successfulTools.Add(action.Tool);
             var trimmed = observation.Length <= _maxObservationChars
                 ? observation
                 : observation[.._maxObservationChars];
@@ -253,11 +285,24 @@ If there are no real issues, reply exactly:
         }
     }
 
-    private string Review(string task, List<ChatMessage> messages, string draft)
+    private string Review(
+        string task,
+        List<ChatMessage> messages,
+        string draft,
+        HashSet<string> successfulTools)
     {
+        var reported = new List<string>();
+        var clean = false;
         for (var round = 1; round <= _maxReviewRounds; round++)
         {
-            var prompt = ReviewPromptTemplate.Replace("{task}", task).Replace("{draft}", draft);
+            var previous = reported.Count == 0
+                ? ""
+                : Environment.NewLine +
+                  "Previously reported issues (verify each one is actually fixed before returning no issues; do not repeat fixed ones):" +
+                  Environment.NewLine +
+                  string.Join(Environment.NewLine, reported.Select(issue => "- " + issue)) +
+                  Environment.NewLine;
+            var prompt = ReviewPromptTemplate.Replace("{task}", task).Replace("{draft}", draft) + previous;
             var reviewMessages = new List<ChatMessage>(messages) { new("user", prompt) };
             var raw = _ui.Status($"Self-review pass {round}...", () => _llm.Chat(reviewMessages));
 
@@ -289,10 +334,17 @@ If there are no real issues, reply exactly:
             if (issues.Count == 0)
             {
                 _ui.ReviewClean(round);
+                clean = true;
                 return draft;
             }
 
             _ui.ReviewIssues(round, issues);
+            foreach (var issue in issues)
+            {
+                if (!reported.Contains(issue, StringComparer.OrdinalIgnoreCase))
+                    reported.Add(issue);
+            }
+
             var revised = review.TryGetProperty("revised_draft", out var revisedElement) &&
                           revisedElement.ValueKind == JsonValueKind.String
                 ? revisedElement.GetString()
@@ -300,7 +352,7 @@ If there are no real issues, reply exactly:
 
             if (!string.IsNullOrWhiteSpace(revised))
             {
-                draft = revised.Trim();
+                draft = NormalizeDraft(revised);
                 continue;
             }
 
@@ -314,10 +366,68 @@ If there are no real issues, reply exactly:
                 new("assistant", raw),
                 new("user", fixPrompt),
             };
-            draft = _ui.Status("Fixing self-review findings...", () => _llm.Chat(fixMessages)).Trim();
+            draft = NormalizeDraft(_ui.Status("Fixing self-review findings...", () => _llm.Chat(fixMessages)));
         }
 
         _ui.ReviewCapped(_maxReviewRounds);
+        if (reported.Count > 0)
+        {
+            var cleanup =
+                "Final cleanup pass. Fix every remaining issue below and do not claim anything that was not verified. " +
+                "Reply with the corrected final answer only:\n" +
+                string.Join("\n", reported.Select(issue => "- " + issue));
+            draft = NormalizeDraft(_ui.Status("Final review cleanup...", () =>
+                _llm.Chat(new List<ChatMessage>(messages) { new("user", cleanup) })));
+        }
+
+        if (!clean)
+            draft += Environment.NewLine + Environment.NewLine +
+                     "Note: self-review did not fully pass for this answer.";
+        if (MissingEvidence(draft, successfulTools) is { } missing)
+            draft += Environment.NewLine + Environment.NewLine +
+                     $"Note: this answer claims {missing}, but no successful tool result confirms it.";
         return draft;
     }
+
+    private static string NormalizeDraft(string raw)
+    {
+        var trimmed = raw.Trim();
+        var action = Protocol.ParseAction(trimmed);
+        return action?.Final is { } final && !string.IsNullOrWhiteSpace(final)
+            ? final.Trim()
+            : trimmed;
+    }
+
+    private static string? MissingEvidence(string finalAnswer, HashSet<string> successfulTools)
+    {
+        bool Claims(string pattern) =>
+            System.Text.RegularExpressions.Regex.IsMatch(finalAnswer, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        bool Used(params string[] tools) => tools.Any(successfulTools.Contains);
+
+        if (Claims(@"\b(created|wrote|written|saved|updated|edited|patched|modified|fixed)\b") &&
+            !Used("write_file", "edit_file", "make_dir"))
+            return "that files were written or changed";
+        if (Claims(@"\b(ran|executed|tested|built|compiled|printed|output)\b") &&
+            !Used("run_shell"))
+            return "that a command was run";
+        if (Claims(@"\b(installed|uninstalled)\b") && !Used("install_tool"))
+            return "that software was installed";
+        if (Claims(@"\b(copied|uploaded|downloaded|sent|transferred)\b") &&
+            !Used("ssh_send_file", "ssh_download_file", "run_shell"))
+            return "that files were transferred";
+        if (Claims(@"\b(deleted|removed)\b") && !Used("delete_path", "run_shell"))
+            return "that something was deleted";
+        return null;
+    }
+
+    private static readonly string[] CodingHints =
+    {
+        "code", "script", "program", "build", "compile", "run ", "test", "debug", "fix",
+        "implement", "python", "javascript", "typescript", "c#", "csharp", "java", "rust",
+        "golang", "node", "function", "class ", "api", "app", "install", "package", "website",
+        "sql", "html", "css", "file", "refactor", "patch",
+    };
+
+    private static bool LooksLikeCodingTask(string task) =>
+        CodingHints.Any(hint => task.Contains(hint, StringComparison.OrdinalIgnoreCase));
 }

@@ -65,9 +65,25 @@ var tests = new List<(string Name, Action Body)>
             """{"final":"draft"}""",
             """{"issues":["a"],"revised_draft":"draft a"}""",
             """{"issues":["b"],"revised_draft":"draft b"}""",
+            "final cleaned answer",
         });
         var agent = new Agent(llm, new ToolRegistry(), new FakeUi(), maxReviewRounds: 2);
-        Assert(agent.Run("task") == "draft b", "last draft is returned");
+        var result = agent.Run("task");
+        Assert(result.StartsWith("final cleaned answer"), "final cleanup runs after the cap");
+        Assert(result.Contains("self-review did not fully pass"), "unverified answer is labelled");
+    }),
+    ("environment scan reports the OS", () =>
+    {
+        var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "scan_environment");
+        var output = tool.Run(new ToolArgs(Json(new { })));
+        Assert(output.Contains("OS:"), "os line present");
+        Assert(output.Contains("Package managers:"), "package manager section present");
+    }),
+    ("install tool detects an existing tool", () =>
+    {
+        var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");
+        var output = tool.Run(new ToolArgs(Json(new { tool = "dotnet" })));
+        Assert(output.Contains("already installed"), "dotnet is present for the test run");
     }),
     ("hardware recommendation for 8 GB GPU", () =>
     {

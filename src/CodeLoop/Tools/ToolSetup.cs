@@ -11,6 +11,8 @@ public static class ToolSetup
             registry.Add(tool);
         foreach (var tool in SearchTools.Build(workdir))
             registry.Add(tool);
+        foreach (var tool in EnvironmentTools.Build(workdir))
+            registry.Add(tool);
         foreach (var tool in SshTools.Build(workdir))
             registry.Add(tool);
         foreach (var tool in WebTools.Build())

@@ -6,7 +6,7 @@ public sealed record AgentAction(string Thought, string? Tool, JsonElement Args,
 
 public static class Protocol
 {
-    private static readonly JsonElement EmptyObject = ParseEmpty();
+    public static readonly JsonElement EmptyArgs = ParseEmpty();
 
     private static JsonElement ParseEmpty()
     {
@@ -91,10 +91,10 @@ public static class Protocol
 
         if (Prop(root, "final") is { ValueKind: JsonValueKind.String } final &&
             !string.IsNullOrWhiteSpace(final.GetString()))
-            return new AgentAction(thought, null, EmptyObject, final.GetString());
+            return new AgentAction(thought, null, EmptyArgs, final.GetString());
 
         var toolElement = Prop(root, "tool", "action", "name");
-        var args = Prop(root, "args", "arguments", "input") ?? EmptyObject;
+        var args = Prop(root, "args", "arguments", "input") ?? EmptyArgs;
 
         if (toolElement is { ValueKind: JsonValueKind.Object } toolObject)
         {
@@ -109,10 +109,10 @@ public static class Protocol
             if (toolName is "final" or "finish" or "answer" &&
                 Prop(args, "message", "final", "answer", "text") is { ValueKind: JsonValueKind.String } finalText &&
                 !string.IsNullOrWhiteSpace(finalText.GetString()))
-                return new AgentAction(thought, null, EmptyObject, finalText.GetString());
+                return new AgentAction(thought, null, EmptyArgs, finalText.GetString());
 
             if (args.ValueKind != JsonValueKind.Object)
-                args = EmptyObject;
+                args = EmptyArgs;
             return new AgentAction(thought, toolName, args, null);
         }
 

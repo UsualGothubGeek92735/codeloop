@@ -173,6 +173,8 @@ agent engine as the terminal app.
 | `run_shell` | Run a command on this computer (risky commands need approval) |
 | `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `delete_path` | Work with files |
 | `search_files` | Grep file contents with a regex |
+| `scan_environment` | Detect installed languages, runtimes, developer tools and package managers |
+| `install_tool` | Install a missing development tool (asks for approval) |
 | `ssh_exec` | Run a command on a remote computer (risky commands need approval) |
 | `ssh_send_file`, `ssh_download_file` | Copy files between computers over SCP |
 | `web_search`, `web_fetch` | Search the web and read pages |
@@ -226,7 +228,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "model": "qwen2.5-coder:7b",
   "ollamaUrl": "http://localhost:11434",
   "maxSteps": 40,
-  "maxReviewRounds": 3,
+  "maxReviewRounds": 4,
   "temperature": 0.2,
   "autoApprove": false,
   "browserHeadless": true,

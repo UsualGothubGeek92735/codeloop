@@ -24,6 +24,24 @@ public static class Exec
             if (File.Exists(system))
                 return system;
         }
+
+        if (name.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            var executable = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+            var root = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (!string.IsNullOrEmpty(root))
+            {
+                var candidate = Path.Combine(root, executable);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            var local = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".dotnet",
+                executable);
+            if (File.Exists(local))
+                return local;
+        }
         return null;
     }
 

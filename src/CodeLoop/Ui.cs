@@ -317,7 +317,7 @@ public sealed class Ui : IAgentUi
             ConsoleColor.Green);
 
     public void ReviewCapped(int rounds) =>
-        Warn($"Self-review reached the {rounds}-round limit; sending the best draft.");
+        Warn($"Self-review reached the {rounds}-round limit; running a final cleanup.");
 
     public void Final(string text)
     {
