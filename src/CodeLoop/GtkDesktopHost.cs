@@ -37,6 +37,7 @@ public static class GtkDesktopHost
     private static IntPtr _sendButton;
     private static IntPtr _spinner;
     private static IntPtr _statusLabel;
+    private static IntPtr _modelLabel;
     private static readonly List<IntPtr> ChatWidgets = new();
     private static Config _config = new();
     private static string _workdir = ".";
@@ -58,6 +59,7 @@ public static class GtkDesktopHost
             BuildWindow();
             gtk_widget_show_all(_window);
             gtk_widget_hide(_spinner);
+            Preflight();
             gtk_main();
             return true;
         }
@@ -93,7 +95,8 @@ public static class GtkDesktopHost
         gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 4);
 
         gtk_box_pack_start(sidebar, Label("MODEL", "section", selectable: false), false, false, 4);
-        gtk_box_pack_start(sidebar, Label(Escape(_config.Model), "value", selectable: false), false, false, 0);
+        _modelLabel = Label(Escape(_config.Model), "value", selectable: false);
+        gtk_box_pack_start(sidebar, _modelLabel, false, false, 0);
         gtk_box_pack_start(sidebar, Label("PROFILE", "section", selectable: false), false, false, 4);
         gtk_box_pack_start(sidebar, Label(Escape(permissions.Profile), "value", selectable: false), false, false, 0);
         gtk_box_pack_start(sidebar, Label("WORKDIR", "section", selectable: false), false, false, 4);
@@ -151,8 +154,52 @@ public static class GtkDesktopHost
             "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"));
     }
 
-    private static void SendMessage()
+    private static void Preflight()
     {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (!Bootstrap.ServerUp(_config.OllamaUrl))
+                {
+                    Post(() => AddChat(
+                        "error",
+                        $"Ollama is offline at {Escape(_config.OllamaUrl)}. Run `codeloop setup` or start it."));
+                    return;
+                }
+                var models = new OllamaClient(_config.Model, _config.OllamaUrl).ListModels();
+                if (models.Count == 0)
+                {
+                    Post(() => AddChat("error", "No Ollama model is installed. Run `codeloop setup`."));
+                    return;
+                }
+
+                var model = _config.Model;
+                if (!models.Contains(model))
+                {
+                    var recommended = HardwareDetector.RecommendModel(HardwareDetector.Detect()).Name;
+                    model = models.Contains(recommended)
+                        ? recommended
+                        : models.FirstOrDefault(name => name.Contains("coder", StringComparison.OrdinalIgnoreCase))
+                          ?? models[0];
+                    var chosen = model;
+                    Post(() =>
+                    {
+                        _config.Model = chosen;
+                        gtk_label_set_markup(_modelLabel, Escape(chosen));
+                        AddChat("review", $"Configured model was missing; using {Escape(chosen)}.");
+                    });
+                }
+                Post(() => AddChat("assistant", $"Model ready: {Escape(model)}"));
+            }
+            catch (Exception ex)
+            {
+                Post(() => AddChat("error", "Model check failed: " + Escape(ex.Message)));
+            }
+        });
+    }
+
+    private static void SendMessage()    {
         if (_busy)
             return;
         var text = Marshal.PtrToStringUTF8(gtk_entry_get_text(_entry))?.Trim();

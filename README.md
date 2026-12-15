@@ -369,6 +369,16 @@ for strict verification.
 dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj
 ```
 
+Helper scripts:
+
+| Script | Purpose |
+|---|---|
+| `scripts/dev.sh` | Run CodeLoop from source |
+| `scripts/test.sh` | Run the test suite |
+| `scripts/install.sh` | Publish, install launchers/desktop entry and the VS Code extension |
+| `scripts/uninstall.sh` | Remove the installation (`--purge` also removes settings) |
+| `scripts/release-notes.sh` | Generate release notes from commits |
+
 Layout:
 
 ```

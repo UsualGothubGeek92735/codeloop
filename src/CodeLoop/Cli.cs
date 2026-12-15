@@ -20,6 +20,8 @@ Usage:
   codeloop permissions [profile]   show permissions or apply a profile (readonly, safe, standard, full)
   codeloop audit [count]           show recent tool calls from the audit log
   codeloop manage                  update, repair or delete the installation
+  codeloop install                 install launchers, desktop entry and VS Code extension
+  codeloop uninstall [purge]       remove the installation (purge also removes settings)
   codeloop ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
   codeloop browser-install         check for a browser used by browser automation
   codeloop install-extension       install the bundled CodeLoop VS Code extension
@@ -64,7 +66,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -206,6 +208,18 @@ Prompt commands (type them as a task):
             }
             case "manage":
                 return Manage(ui);
+            case "install":
+                ui.Info(Installation.Current().Repair());
+                EditorIntegration.EnsureExtension(ui, force: false);
+                return 0;
+            case "uninstall":
+            {
+                var purge = taskParts.Any(part => part.Equals("purge", StringComparison.OrdinalIgnoreCase));
+                if (!ui.Confirm("Delete the CodeLoop installation?"))
+                    return 1;
+                ui.Info(Installation.Current().Delete(purge));
+                return 0;
+            }
             case "launch":
                 return Launch(config, ui, workdir, assumeYes);
             case "bg":
