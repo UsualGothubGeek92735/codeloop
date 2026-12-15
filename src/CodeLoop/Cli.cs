@@ -251,6 +251,11 @@ Prompt commands (type them as a task):
                 return Worker(config, taskParts.FirstOrDefault() ?? "");
             case "voice":
             {
+                if (!config.VoiceEnabled)
+                {
+                    ui.Warn("Voice chat is turned off. Enable it in the companion app (Voice → Voice chat) or set voiceEnabled=true in config.json.");
+                    return 1;
+                }
                 if (!EnsureReady(config, ui, interactive: true, assumeYes))
                     return 1;
                 var voicePermissions = PermissionsStore.Load();
@@ -603,6 +608,11 @@ Prompt commands (type them as a task):
                     ui.Panel("Voice", Voice.Detect(config).Details);
                     continue;
                 case "/voice":
+                    if (!config.VoiceEnabled)
+                    {
+                        ui.Warn("Voice chat is turned off. Enable it in the companion app (Voice → Voice chat).");
+                        continue;
+                    }
                     Voice.RunSession(
                         config,
                         message => ui.Info(message),

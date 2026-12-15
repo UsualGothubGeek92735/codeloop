@@ -318,6 +318,14 @@ public static class GtkDesktopHost
             return;
         }
 
+        if (!_config.VoiceEnabled)
+        {
+            ShowInfo(
+                "Voice chat",
+                "Voice chat is turned off. Enable it in the CodeLoop Companion app (Voice → Voice chat).");
+            return;
+        }
+
         var backends = Voice.Detect(_config);
         if (!backends.ReadyForChat)
         {

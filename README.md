@@ -268,6 +268,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "autoApprove": false,
   "browserHeadless": true,
   "openEditorOnWrite": true,
+  "voiceEnabled": true,
   "wakeWord": "CodeLoop",
   "voiceListenCommand": "",
   "voiceSpeakCommand": ""
@@ -354,7 +355,8 @@ management and a status-bar shortcut.
 `codeloop voice` (or `/voice` in the app) starts a hands-free conversation. Say the wake
 word - `CodeLoop` by default - to start a new voice chat; replies are spoken back. `Ctrl+C`
 stops listening. The wake word is editable in the companion app under **Voice → Wake word**,
-or with `"wakeWord"` in `config.json`.
+or with `"wakeWord"` in `config.json`. **Voice → Voice chat** turns the whole voice feature
+off or back on (`"voiceEnabled"`).
 
 It needs:
 
