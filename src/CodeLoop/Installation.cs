@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -229,8 +230,17 @@ call "{{LauncherPath}}" --desktop %*
         var project = Path.Combine(repo, "src", "CodeLoop", "CodeLoop.csproj");
         var publish = Exec.Capture(
             dotnet,
-            new[] { "publish", project, "-c", "Release", "-o", InstallDir, "-v", "quiet" },
-            timeoutMs: 600_000);
+            new[]
+            {
+                "publish", project, "-c", "Release", "-r", CurrentRuntimeIdentifier(),
+                "--self-contained", "true",
+                "-p:PublishSingleFile=true",
+                "-p:IncludeNativeLibrariesForSelfExtract=true",
+                "-p:EnableCompressionInSingleFile=true",
+                "-p:DebugType=None", "-p:DebugSymbols=false",
+                "-o", InstallDir, "-v", "quiet",
+            },
+            timeoutMs: 900_000);
         if (publish.Code != 0)
             return $"Publish failed:{Environment.NewLine}{publish.Stdout}{publish.Stderr}".Trim();
 
@@ -262,8 +272,22 @@ call "{{LauncherPath}}" --desktop %*
         return null;
     }
 
-    private static string? FindDotnet()
+    private static string CurrentRuntimeIdentifier()
     {
+        var os = OperatingSystem.IsWindows() ? "win"
+            : OperatingSystem.IsMacOS() ? "osx"
+            : "linux";
+        var arch = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.Arm64 => "arm64",
+            Architecture.X64 => "x64",
+            Architecture.Arm => "arm",
+            _ => "x64",
+        };
+        return $"{os}-{arch}";
+    }
+
+    private static string? FindDotnet()    {
         var root = Environment.GetEnvironmentVariable("DOTNET_ROOT");
         if (!string.IsNullOrEmpty(root))
         {
