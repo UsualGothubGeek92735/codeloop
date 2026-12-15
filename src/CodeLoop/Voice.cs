@@ -351,9 +351,14 @@ public static class Voice
             return;
 
         var spoken = text.Length > 1200 ? text[..1200] : text;
+        var voice = config.VoiceName?.Trim() ?? "";
         if (!string.IsNullOrWhiteSpace(config.VoiceSpeakCommand))
         {
-            RunShell(config.VoiceSpeakCommand.Replace("{text}", QuoteForShell(spoken)), 60_000);
+            RunShell(
+                config.VoiceSpeakCommand
+                    .Replace("{text}", QuoteForShell(spoken))
+                    .Replace("{voice}", QuoteForShell(voice)),
+                60_000);
             return;
         }
 
@@ -361,10 +366,28 @@ public static class Voice
         if (executable is null)
             return;
         if (backends.Speaker is "espeak-ng" or "espeak")
-            Exec.Capture(executable, new[] { "-s", "160", spoken }, timeoutMs: 60_000);
+        {
+            var args = new List<string>();
+            if (voice.Length > 0)
+            {
+                args.Add("-v");
+                args.Add(voice);
+            }
+            args.Add("-s");
+            args.Add("160");
+            args.Add(spoken);
+            Exec.Capture(executable, args, timeoutMs: 60_000);
+        }
         else if (backends.Speaker == "say")
-            Exec.Capture(executable, new[] { spoken }, timeoutMs: 60_000);
+        {
+            var args = voice.Length > 0 ? new[] { "-v", voice, spoken } : new[] { spoken };
+            Exec.Capture(executable, args, timeoutMs: 60_000);
+        }
         else if (backends.Speaker == "powershell")
+        {
+            var select = voice.Length > 0
+                ? $"$s.SelectVoice('{voice.Replace("'", "''")}'); "
+                : "";
             Exec.Capture(
                 executable,
                 new[]
@@ -372,11 +395,54 @@ public static class Voice
                     "-NoProfile", "-Command",
                     "Add-Type -AssemblyName System.Speech; " +
                     "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
+                    select +
                     "$s.Speak([Console]::In.ReadToEnd())",
                 },
                 stdin: spoken,
                 timeoutMs: 60_000);
+        }
         // piper needs a voice model; set voiceSpeakCommand for it.
+    }
+
+    public static string ListVoices(Config config)
+    {
+        var backends = Detect(config);
+        if (backends.Speaker is null)
+            return "No text-to-speech engine found. Run `codeloop voice-setup` first.";
+        if (backends.Speaker == "configured")
+            return "You are using a custom voiceSpeakCommand; the available voices depend on that command.";
+
+        var executable = Exec.FindOnPath(backends.Speaker);
+        if (executable is null)
+            return $"Text-to-speech engine not found: {backends.Speaker}";
+        if (backends.Speaker is "espeak-ng" or "espeak")
+            return TruncateLines(Exec.Capture(executable, new[] { "--voices" }, timeoutMs: 10_000).Stdout, 40);
+        if (backends.Speaker == "say")
+            return TruncateLines(Exec.Capture(executable, new[] { "-v", "?" }, timeoutMs: 10_000).Stdout, 40);
+        if (backends.Speaker == "powershell")
+        {
+            var result = Exec.Capture(
+                executable,
+                new[]
+                {
+                    "-NoProfile", "-Command",
+                    "Add-Type -AssemblyName System.Speech; " +
+                    "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | " +
+                    "ForEach-Object { $_.VoiceInfo.Name }",
+                },
+                timeoutMs: 15_000);
+            return TruncateLines(result.Stdout, 40);
+        }
+        return $"Listing voices is not supported for {backends.Speaker}.";
+    }
+
+    private static string TruncateLines(string text, int maxLines)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        if (lines.Length <= maxLines)
+            return text.Trim();
+        return string.Join(Environment.NewLine, lines.Take(maxLines)) +
+               $"{Environment.NewLine}... ({lines.Length - maxLines} more lines)";
     }
 
     private static (int Code, string Stdout, string Stderr) RunShell(string command, int timeoutMs) =>

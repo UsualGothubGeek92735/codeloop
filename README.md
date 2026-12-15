@@ -271,6 +271,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "openEditorOnWrite": true,
   "voiceEnabled": true,
   "wakeWord": "CodeLoop",
+  "voiceName": "",
   "voiceListenCommand": "",
   "voiceSpeakCommand": ""
 }
@@ -369,8 +370,10 @@ It needs:
 
 `codeloop voice-debug` shows exactly what was detected. When [Hex](https://anoma.ly/hex) is
 installed, CodeLoop uses its local `hex transcribe` CLI automatically - it runs on-device with
-no account or cloud service. Command templates receive `{file}`, `{dir}` and `{base}` when
-listening, and `{text}` when speaking.
+no account or cloud service. Pick a voice in the companion app (**Voice → Voice**), list the
+available voices with `codeloop voices`, or hear one with `codeloop voice-preview [text]`.
+Command templates receive `{file}`, `{dir}` and `{base}` when listening, and `{text}` and
+`{voice}` when speaking.
 
 `codeloop voice-setup` (also run by `codeloop setup`) installs the missing tools for your OS:
 

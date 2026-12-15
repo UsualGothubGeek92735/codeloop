@@ -16,6 +16,8 @@ Usage:
   codeloop voice                   voice chat (say the wake word to start a new chat)
   codeloop voice-debug             show microphone and speech tool status
   codeloop voice-setup             install microphone and speech tools for this OS
+  codeloop voices                  list available text-to-speech voices
+  codeloop voice-preview [text]    speak a sample with the configured voice
   codeloop --desktop               open the desktop app
   codeloop "<task>"                run one task
   codeloop setup                   check hardware, set up SSH, install/start Ollama, pull the best model
@@ -71,7 +73,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -280,6 +282,26 @@ Prompt commands (type them as a task):
             case "voice-setup":
                 VoiceSetup.EnsureVoice(config, ui, assumeYes);
                 return 0;
+            case "voices":
+                ui.Panel("Voices", Voice.ListVoices(config));
+                return 0;
+            case "voice-preview":
+            {
+                var text = string.Join(" ", taskParts).Trim();
+                if (text.Length == 0)
+                    text = "Hi, I'm CodeLoop. This is how I sound.";
+                var backends = Voice.Detect(config);
+                if (backends.Speaker is null)
+                {
+                    ui.Warn("No text-to-speech engine found. Run `codeloop voice-setup`.");
+                    return 1;
+                }
+                ui.Info(
+                    $"Voice: {(string.IsNullOrEmpty(config.VoiceName) ? "default" : config.VoiceName)} " +
+                    $"({backends.Speaker})");
+                Voice.Speak(text, config, backends);
+                return 0;
+            }
             case "doctor":
                 return Doctor(config, workdir);
             case "setup":
