@@ -45,19 +45,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            rid: linux-x64
+          - rid: linux-x64
             asset: codeloop-linux-x86_64
-          - os: ubuntu-latest
-            rid: linux-arm64
+          - rid: linux-arm64
             asset: codeloop-linux-arm64
-          - os: macos-latest
-            rid: osx-arm64
+          - rid: osx-arm64
             asset: codeloop-macos-arm64
-          - os: windows-latest
-            rid: win-x64
+          - rid: win-x64
             asset: codeloop-windows-x86_64
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -87,18 +83,18 @@ jobs:
           -o publish
 
       - name: Collect executable and archive (Unix)
-        if: runner.os != 'Windows'
+        if: ${{ !startsWith(matrix.rid, 'win') }}
         run: |
           cp publish/codeloop "${{ matrix.asset }}"
           chmod +x "${{ matrix.asset }}"
           tar -czf "${{ matrix.asset }}.tar.gz" -C publish codeloop
 
       - name: Collect executable and archive (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+        if: startsWith(matrix.rid, 'win')
         run: |
-          Copy-Item publish/codeloop.exe "${{ matrix.asset }}.exe"
-          Compress-Archive -Path publish/codeloop.exe -DestinationPath "${{ matrix.asset }}.zip"
+          cp publish/codeloop.exe "${{ matrix.asset }}.exe"
+          cd publish
+          zip -q -r "../${{ matrix.asset }}.zip" codeloop.exe
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
