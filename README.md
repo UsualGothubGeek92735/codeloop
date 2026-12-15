@@ -49,6 +49,9 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Self-review loop** - a strict reviewer pass checks the final answer against the task and
   the tool observations, lists concrete issues, and forces fixes before the message is shown.
 - **Cross-platform** - Windows, macOS and Linux, with self-contained archives in Releases.
+- **Multi-shell** - `cmd`, PowerShell and `pwsh` on Windows; `sh`, `bash` and `zsh` on macOS/Linux.
+- **Many Linux distros** - apt, dnf, yum, pacman, zypper, apk, xbps and emerge are supported for
+  tool installs; SSH service setup works with systemd, OpenRC and classic init scripts.
 
 ## Requirements
 
@@ -56,6 +59,10 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - A model, for example `qwen2.5-coder:7b` - setup pulls the best one for your hardware
 - Chrome, Edge, Brave or Chromium for the desktop app window and browser automation
 - .NET 10 SDK only if you build from source
+
+Linux tool installs support **apt, dnf, yum, pacman, zypper, apk, xbps and emerge**. SSH service
+management supports **systemd, OpenRC and classic init scripts**. The shell tool offers
+**cmd, PowerShell and pwsh** on Windows and **sh, bash or zsh** on macOS/Linux.
 
 ## Install
 
@@ -170,7 +177,7 @@ agent engine as the terminal app.
 
 | Tool | Purpose |
 |---|---|
-| `run_shell` | Run a command on this computer (risky commands need approval) |
+| `run_shell` | Run a command (shell=cmd/powershell/pwsh on Windows, sh/bash/zsh elsewhere); risky commands need approval |
 | `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `delete_path` | Work with files |
 | `search_files` | Grep file contents with a regex |
 | `scan_environment` | Detect installed languages, runtimes, developer tools and package managers |
@@ -249,6 +256,7 @@ CodeLoop enforces a permission policy on every tool call, stored in `permissions
 
 - allowed/denied tools and confirmation lists
 - read-only mode
+- No Admin mode, which blocks elevated commands and software installation
 - network, SSH, browser and hardware switches
 - allowed/denied local paths and SSH hosts
 - regex rules that block shell/SSH commands

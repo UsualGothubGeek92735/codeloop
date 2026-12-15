@@ -79,6 +79,29 @@ var tests = new List<(string Name, Action Body)>
         Assert(output.Contains("OS:"), "os line present");
         Assert(output.Contains("Package managers:"), "package manager section present");
     }),
+    ("shell selection runs commands", () =>
+    {
+        var tool = ShellTools.Build(Path.GetTempPath()).First();
+        if (OperatingSystem.IsWindows())
+        {
+            var cmd = tool.Run(new ToolArgs(Json(new { command = "echo hello", shell = "cmd" })));
+            Assert(cmd.Contains("hello"), "cmd output");
+        }
+        else
+        {
+            var sh = tool.Run(new ToolArgs(Json(new { command = "echo hello", shell = "sh" })));
+            Assert(sh.Contains("hello"), "sh output");
+            var bash = tool.Run(new ToolArgs(Json(new { command = "echo bash-ok", shell = "bash" })));
+            Assert(bash.Contains("bash-ok"), "bash output");
+        }
+    }),
+    ("risk analysis covers Windows commands", () =>
+    {
+        Assert(CommandRisk.IsRisky("Remove-Item C:\\temp -Recurse"), "Remove-Item is risky");
+        Assert(CommandRisk.RequiresAdmin("Start-Process powershell -Verb RunAs"), "RunAs needs admin");
+        Assert(CommandRisk.RequiresAdmin("sudo apt-get install git"), "sudo needs admin");
+        Assert(!CommandRisk.RequiresAdmin("echo hello"), "plain command needs no admin");
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");
@@ -180,6 +203,17 @@ var tests = new List<(string Name, Action Body)>
         var policy = new PermissionPolicy(permissions, Path.GetTempPath());
         var tool = WebTools.Build().First(t => t.Name == "web_search");
         Assert(policy.Evaluate(tool, Json(new { query = "x" })).Decision == PermissionDecision.Deny, "network disabled");
+    }),
+    ("permissions No Admin blocks elevated actions", () =>
+    {
+        var permissions = new Permissions { AllowAdmin = false };
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var shell = ShellTools.Build(Path.GetTempPath()).First();
+        Assert(policy.Evaluate(shell, Json(new { command = "sudo apt-get install -y git" })).Decision == PermissionDecision.Deny, "sudo blocked");
+        Assert(policy.Evaluate(shell, Json(new { command = "systemctl restart ssh" })).Decision == PermissionDecision.Deny, "service change blocked");
+        Assert(policy.Evaluate(shell, Json(new { command = "echo hi" })).Decision == PermissionDecision.Allow, "normal command allowed");
+        var installer = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");
+        Assert(policy.Evaluate(installer, Json(new { tool = "git" })).Decision == PermissionDecision.Deny, "installer blocked");
     }),
     ("audit log writes and reads entries", () =>
     {

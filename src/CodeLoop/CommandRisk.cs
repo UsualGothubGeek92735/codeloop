@@ -23,7 +23,48 @@ public static class CommandRisk
         ("writes raw device data", @">\s*/dev/(sd|nvme|mmcblk|disk)"),
         ("changes users or passwords", @"\b(user(add|del|mod)|passwd|visudo)\b"),
         ("edits the Windows registry", @"\b(reg\s+delete|Remove-Item)\b"),
+        ("removes Windows files or services", @"\b(Remove-Item|del|rd|rmdir|Stop-Service|Set-Service|sc\.exe\s+(stop|delete))\b"),
+        ("modifies disks", @"\b(Format-Volume|Clear-Disk|Remove-Partition|diskpart|format)\b"),
+        ("restarts the computer", @"\b(Restart-Computer|Stop-Computer)\b"),
+        ("changes the execution policy", @"\bSet-ExecutionPolicy\b"),
+        ("runs downloaded content", @"\b(Invoke-Expression|iex)\b.*\b(DownloadString|Invoke-WebRequest|curl|wget)\b"),
+        ("stops processes", @"\b(Stop-Process|taskkill)\b"),
     };
+
+    private static readonly (string Label, string Pattern)[] AdminRules =
+    {
+        ("uses sudo", @"\b(sudo|doas|runas|pkexec|gsudo)\b"),
+        ("switches to another user", @"\bsu\b(\s|$)"),
+        ("requests an elevated Windows process", @"Start-Process[^\n]*-Verb\s+RunAs"),
+        ("manages system services", @"\b(systemctl|service)\s+(\S+\s+)?(start|stop|restart|enable|disable|mask)\b"),
+        ("mounts or swaps filesystems", @"\b(mount|umount|swapon|swapoff)\b"),
+        ("manages users or passwords", @"\b(useradd|usermod|userdel|passwd|visudo|chpasswd)\b"),
+        ("writes to system directories", @">\s*/(etc|usr|boot|var|opt)/"),
+        ("edits system settings", @"\b(reg\s+(add|delete)\b[^\n]*HKLM|Set-Service\b|Stop-Service\b|Add-WindowsCapability\b|\bdism\b|\bbcdedit\b)"),
+        ("modifies disks", @"\b(diskpart|Format-Volume|Clear-Disk|Remove-Partition)\b"),
+        ("manages Windows accounts", @"\bnet\s+(user|localgroup)\b"),
+        ("installs system packages", @"\b(apt-get|apt|dnf|yum|pacman|zypper)\s+(install|remove|purge|upgrade|dist-upgrade)\b"),
+        ("installs with Chocolatey", @"\bchoco\s+install\b"),
+    };
+
+    public static bool RequiresAdmin(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            return false;
+        foreach (var (_, pattern) in AdminRules)
+        {
+            try
+            {
+                if (Regex.IsMatch(command, pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)))
+                    return true;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static string? Match(string command)
     {

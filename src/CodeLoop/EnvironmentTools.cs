@@ -11,7 +11,14 @@ public static class EnvironmentTools
 {
     private sealed record Probe(string Name, string Command, string[] VersionArgs);
 
-    private sealed record PackageInfo(string Executable, string? Apt, string? Brew, string? Winget);
+    private sealed record PackageInfo(
+        string Executable,
+        string Default,
+        string? Apt = null,
+        string? Brew = null,
+        string? Winget = null,
+        string? Pacman = null,
+        string? Apk = null);
 
     private static readonly Probe[] Probes =
     {
@@ -41,26 +48,26 @@ public static class EnvironmentTools
 
     private static readonly Dictionary<string, PackageInfo> Packages = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["python"] = new("python3", "python3", "python", "Python.Python.3.12"),
-        ["python3"] = new("python3", "python3", "python", "Python.Python.3.12"),
-        ["pip"] = new("pip3", "python3-pip", "python", "Python.Python.3.12"),
-        ["node"] = new("node", "nodejs", "node", "OpenJS.NodeJS"),
-        ["npm"] = new("npm", "npm", "node", "OpenJS.NodeJS"),
-        ["git"] = new("git", "git", "git", "Git.Git"),
-        ["gcc"] = new("gcc", "build-essential", "gcc", "Microsoft.VisualStudio.2022.BuildTools"),
-        ["g++"] = new("g++", "build-essential", "gcc", "Microsoft.VisualStudio.2022.BuildTools"),
-        ["make"] = new("make", "make", "make", null),
-        ["cmake"] = new("cmake", "cmake", "cmake", "Kitware.CMake"),
-        ["java"] = new("java", "default-jdk", "openjdk", "Microsoft.OpenJDK.17"),
-        ["go"] = new("go", "golang", "go", "GoLang.Go"),
-        ["rust"] = new("rustc", "rustc", "rustup-init", "Rustlang.Rustup"),
-        ["cargo"] = new("cargo", "cargo", "rustup-init", "Rustlang.Rustup"),
-        ["docker"] = new("docker", "docker.io", "docker", "Docker.DockerDesktop"),
-        ["sqlite3"] = new("sqlite3", "sqlite3", "sqlite", "SQLite.SQLite"),
-        ["jq"] = new("jq", "jq", "jq", "jqlang.jq"),
-        ["ffmpeg"] = new("ffmpeg", "ffmpeg", "ffmpeg", "Gyan.FFmpeg"),
-        ["imagemagick"] = new("convert", "imagemagick", "imagemagick", "ImageMagick.ImageMagick"),
-        ["curl"] = new("curl", "curl", "curl", "cURL.cURL"),
+        ["python"] = new("python3", "python3", Brew: "python", Winget: "Python.Python.3.12", Pacman: "python"),
+        ["python3"] = new("python3", "python3", Brew: "python", Winget: "Python.Python.3.12", Pacman: "python"),
+        ["pip"] = new("pip3", "python3-pip", Brew: "python", Winget: "Python.Python.3.12", Pacman: "python-pip", Apk: "py3-pip"),
+        ["node"] = new("node", "nodejs", Brew: "node", Winget: "OpenJS.NodeJS"),
+        ["npm"] = new("npm", "npm", Brew: "node", Winget: "OpenJS.NodeJS"),
+        ["git"] = new("git", "git", Winget: "Git.Git"),
+        ["gcc"] = new("gcc", "gcc", Apt: "build-essential", Brew: "gcc", Winget: "Microsoft.VisualStudio.2022.BuildTools", Apk: "build-base"),
+        ["g++"] = new("g++", "g++", Apt: "build-essential", Brew: "gcc", Winget: "Microsoft.VisualStudio.2022.BuildTools", Apk: "g++"),
+        ["make"] = new("make", "make", Winget: ""),
+        ["cmake"] = new("cmake", "cmake", Winget: "Kitware.CMake"),
+        ["java"] = new("java", "java-17-openjdk-devel", Apt: "default-jdk", Brew: "openjdk", Winget: "Microsoft.OpenJDK.17", Pacman: "jdk-openjdk", Apk: "openjdk17"),
+        ["go"] = new("go", "golang", Brew: "go", Winget: "GoLang.Go", Pacman: "go"),
+        ["rust"] = new("rustc", "rust", Brew: "rustup-init", Winget: "Rustlang.Rustup", Pacman: "rust"),
+        ["cargo"] = new("cargo", "cargo", Brew: "rustup-init", Winget: "Rustlang.Rustup", Pacman: "rust"),
+        ["docker"] = new("docker", "docker", Apt: "docker.io", Brew: "docker", Winget: "Docker.DockerDesktop", Pacman: "docker", Apk: "docker"),
+        ["sqlite3"] = new("sqlite3", "sqlite3", Brew: "sqlite", Winget: "SQLite.SQLite", Pacman: "sqlite"),
+        ["jq"] = new("jq", "jq", Winget: "jqlang.jq"),
+        ["ffmpeg"] = new("ffmpeg", "ffmpeg", Winget: "Gyan.FFmpeg"),
+        ["imagemagick"] = new("convert", "imagemagick", Winget: "ImageMagick.ImageMagick"),
+        ["curl"] = new("curl", "curl", Winget: "cURL.cURL"),
     };
 
     public static IEnumerable<Tool> Build(string workdir)
@@ -96,7 +103,11 @@ public static class EnvironmentTools
 
             text.AppendLine();
             text.AppendLine("Package managers:");
-            foreach (var manager in new[] { "apt-get", "dnf", "brew", "winget", "choco", "pacman", "pip3", "npm" })
+            foreach (var manager in new[]
+                     {
+                         "apt-get", "dnf", "yum", "pacman", "zypper", "apk", "xbps-install", "emerge",
+                         "brew", "winget", "choco", "pip3", "npm",
+                     })
             {
                 var path = Exec.FindOnPath(manager);
                 text.AppendLine($"  {manager}: {path ?? "NOT FOUND"}");
@@ -153,7 +164,7 @@ public static class EnvironmentTools
         {
             var winget = Exec.FindOnPath("winget")
                 ?? throw new ToolException("winget was not found. Install the tool manually.");
-            if (package.Winget is null)
+            if (string.IsNullOrWhiteSpace(package.Winget))
                 throw new ToolException($"No automatic Windows package is known for {name}.");
             var used = $"winget install {package.Winget}";
             var result = Exec.Capture(
@@ -171,28 +182,32 @@ public static class EnvironmentTools
         {
             var brew = Exec.FindOnPath("brew")
                 ?? throw new ToolException("Homebrew was not found. Install it from https://brew.sh.");
-            if (package.Brew is null)
-                throw new ToolException($"No automatic Homebrew package is known for {name}.");
-            var used = $"brew install {package.Brew}";
-            var result = Exec.Capture(brew, new[] { "install", package.Brew }, timeoutMs: 900_000);
+            var packageName = package.Brew ?? package.Default;
+            var used = $"brew install {packageName}";
+            var result = Exec.Capture(brew, new[] { "install", packageName }, timeoutMs: 900_000);
             return (result.Code, result.Stdout, result.Stderr, used);
         }
 
-        var apt = Exec.FindOnPath("apt-get");
-        if (apt is not null && package.Apt is not null)
-        {
-            var sudoArgs = new List<string>();
-            if (Console.IsInputRedirected)
-                sudoArgs.Add("-n");
-            sudoArgs.AddRange(new[] { "apt-get", "install", "-y", package.Apt });
-            var used = $"sudo apt-get install -y {package.Apt}";
-            var result = Exec.Capture("sudo", sudoArgs, timeoutMs: 900_000);
-            return (result.Code, result.Stdout, result.Stderr, used);
-        }
+        var manager = SystemPackages.FindLinuxManager()
+            ?? throw new ToolException(
+                "No supported package manager was found (apt, dnf, yum, pacman, zypper, apk, xbps or emerge).");
+        var linuxPackage = PackageFor(package, manager.Name);
+        if (string.IsNullOrWhiteSpace(linuxPackage))
+            throw new ToolException($"No automatic package is known for {name} on {manager.Name}.");
 
-        throw new ToolException(
-            "No supported package manager was found (apt-get, brew or winget). Install the tool manually.");
+        var installResult = SystemPackages.Install(manager, linuxPackage);
+        return (installResult.Code, installResult.Stdout, installResult.Stderr, installResult.Used);
     }
+
+    private static string PackageFor(PackageInfo package, string manager) => manager switch
+    {
+        "apt" => package.Apt ?? package.Default,
+        "brew" => package.Brew ?? package.Default,
+        "winget" => package.Winget ?? package.Default,
+        "pacman" => package.Pacman ?? package.Default,
+        "apk" => package.Apk ?? package.Default,
+        _ => package.Default,
+    };
 
     private static string InstallDotnet()
     {

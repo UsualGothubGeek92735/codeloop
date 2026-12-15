@@ -112,11 +112,21 @@ public static class SshSetup
             ui.Info("Run: xcode-select --install");
             return false;
         }
-        else if (Exec.FindOnPath("apt-get") is not null)
+        else if (OperatingSystem.IsLinux())
         {
-            if (!ui.Confirm("Install the OpenSSH client with apt? (sudo required)"))
+            if (!ui.Confirm("Install the OpenSSH client? (sudo required)"))
                 return false;
-            installed = Exec.Interactive("sudo", new[] { "apt-get", "install", "-y", "openssh-client" }) == 0;
+            installed = InstallLinuxPackage(ui, new Dictionary<string, string>
+            {
+                ["apt"] = "openssh-client",
+                ["dnf"] = "openssh-clients",
+                ["yum"] = "openssh-clients",
+                ["pacman"] = "openssh",
+                ["zypper"] = "openssh-clients",
+                ["apk"] = "openssh",
+                ["xbps"] = "openssh",
+                ["emerge"] = "net-misc/openssh",
+            });
         }
         else
         {
@@ -299,42 +309,83 @@ public static class SshSetup
         if (service is null)
         {
             ui.Warn("SSH server (openssh-server) is not installed.");
-            if (Exec.FindOnPath("apt-get") is not null &&
-                (enable || ui.Confirm("Install openssh-server now? (sudo required)")))
+            if (enable || ui.Confirm("Install openssh-server now? (sudo required)"))
             {
-                var install = Exec.Interactive("sudo", new[] { "apt-get", "install", "-y", "openssh-server" });
-                if (install != 0)
-                    return false;
+                InstallLinuxPackage(ui, new Dictionary<string, string>
+                {
+                    ["apt"] = "openssh-server",
+                    ["dnf"] = "openssh-server",
+                    ["yum"] = "openssh-server",
+                    ["pacman"] = "openssh",
+                    ["zypper"] = "openssh-server",
+                    ["apk"] = "openssh",
+                    ["xbps"] = "openssh",
+                    ["emerge"] = "net-misc/openssh",
+                });
                 service = DetectLinuxSshService();
             }
             if (service is null)
                 return false;
         }
 
-        var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
-        var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
-        if (active == "active" && enabled == "enabled")
+        if (Exec.FindOnPath("systemctl") is not null)
         {
-            ui.Success($"SSH server ({service}): active and enabled");
+            var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
+            var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
+            if (active == "active" && enabled == "enabled")
+            {
+                ui.Success($"SSH server ({service}): active and enabled");
+                return true;
+            }
+
+            ui.Warn($"SSH server ({service}): {active}, {enabled}");
+            if (!enable && !ui.Confirm("Enable and start the SSH server now? (sudo required)"))
+                return false;
+
+            var sudoCode = Exec.Interactive("sudo", PrivilegedArgs("systemctl", "enable", "--now", service));
+            if (sudoCode != 0)
+            {
+                ui.Warn("Could not enable the SSH server (sudo may need a password in a terminal).");
+                return false;
+            }
+            ui.Success($"SSH server ({service}): enabled and started");
             return true;
         }
 
-        ui.Warn($"SSH server ({service}): {active}, {enabled}");
-        if (!enable && !ui.Confirm("Enable and start the SSH server now? (sudo required)"))
-            return false;
-
-        var sudoArgs = new List<string>();
-        if (Console.IsInputRedirected)
-            sudoArgs.Add("-n");
-        sudoArgs.AddRange(new[] { "systemctl", "enable", "--now", service });
-        var sudoCode = Exec.Interactive("sudo", sudoArgs);
-        if (sudoCode != 0)
+        if (Exec.FindOnPath("rc-service") is not null)
         {
-            ui.Warn("Could not enable the SSH server (sudo may need a password in a terminal).");
-            return false;
+            var active = Exec.Capture("rc-service", new[] { service, "status" }).Code == 0;
+            var enabled = Exec.Capture("rc-update", new[] { "show", "default" })
+                .Stdout.Contains(service, StringComparison.OrdinalIgnoreCase);
+            if (active && enabled)
+            {
+                ui.Success($"SSH server ({service}): active and enabled");
+                return true;
+            }
+            ui.Warn($"SSH server ({service}): {(active ? "active" : "inactive")}, {(enabled ? "enabled" : "disabled")}");
+            if (!enable && !ui.Confirm("Enable and start the SSH server now? (sudo required)"))
+                return false;
+            var start = Exec.Interactive("sudo", PrivilegedArgs("rc-service", service, "start"));
+            var add = Exec.Interactive("sudo", PrivilegedArgs("rc-update", "add", service, "default"));
+            return start == 0 && add == 0;
         }
-        ui.Success($"SSH server ({service}): enabled and started");
-        return true;
+
+        if (Exec.FindOnPath("service") is not null)
+        {
+            var active = Exec.Capture("service", new[] { service, "status" }).Code == 0;
+            if (active)
+            {
+                ui.Success($"SSH server ({service}): running");
+                return true;
+            }
+            ui.Warn($"SSH server ({service}): not running");
+            if (!enable && !ui.Confirm("Start the SSH server now? (sudo required)"))
+                return false;
+            return Exec.Interactive("sudo", PrivilegedArgs("service", service, "start")) == 0;
+        }
+
+        ui.Warn("Could not determine how to manage the SSH service on this distribution.");
+        return false;
     }
 
     private static string ServerSummary()
@@ -353,20 +404,74 @@ public static class SshSetup
         var service = DetectLinuxSshService();
         if (service is null)
             return "not installed";
-        var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
-        var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
-        return $"{service}: {active}, {enabled}";
+        if (Exec.FindOnPath("systemctl") is not null)
+        {
+            var active = Exec.Capture("systemctl", new[] { "is-active", service }).Stdout.Trim();
+            var enabled = Exec.Capture("systemctl", new[] { "is-enabled", service }).Stdout.Trim();
+            return $"{service}: {active}, {enabled}";
+        }
+        if (Exec.FindOnPath("rc-service") is not null)
+        {
+            var active = Exec.Capture("rc-service", new[] { service, "status" }).Code == 0;
+            var enabled = Exec.Capture("rc-update", new[] { "show", "default" })
+                .Stdout.Contains(service, StringComparison.OrdinalIgnoreCase);
+            return $"{service}: {(active ? "active" : "inactive")}, {(enabled ? "enabled" : "disabled")}";
+        }
+        if (Exec.FindOnPath("service") is not null)
+            return Exec.Capture("service", new[] { service, "status" }).Code == 0
+                ? $"{service}: running"
+                : $"{service}: not running";
+        return $"{service}: unknown";
     }
 
     private static string? DetectLinuxSshService()
     {
-        foreach (var name in new[] { "ssh", "sshd" })
+        if (Exec.FindOnPath("systemctl") is not null)
         {
-            var result = Exec.Capture("systemctl", new[] { "list-unit-files", name + ".service" });
-            if (result.Stdout.Contains(name + ".service", StringComparison.OrdinalIgnoreCase))
-                return name;
+            foreach (var name in new[] { "ssh", "sshd" })
+            {
+                var result = Exec.Capture("systemctl", new[] { "list-unit-files", name + ".service" });
+                if (result.Stdout.Contains(name + ".service", StringComparison.OrdinalIgnoreCase))
+                    return name;
+            }
         }
+        if (File.Exists("/etc/init.d/sshd"))
+            return "sshd";
+        if (File.Exists("/etc/init.d/ssh"))
+            return "ssh";
         return null;
+    }
+
+    private static bool InstallLinuxPackage(Ui ui, IReadOnlyDictionary<string, string> packages)
+    {
+        var manager = SystemPackages.FindLinuxManager();
+        if (manager is null)
+        {
+            ui.Warn("No supported package manager was found.");
+            return false;
+        }
+        if (!packages.TryGetValue(manager.Name, out var package))
+        {
+            ui.Warn($"No package mapping for {manager.Name}; install it manually.");
+            return false;
+        }
+        var result = SystemPackages.Install(manager, package);
+        if (result.Code != 0)
+        {
+            ui.Warn($"Package install failed: {result.Stderr.Trim()}");
+            return false;
+        }
+        ui.Success($"Installed {package} with {manager.Name}.");
+        return true;
+    }
+
+    private static List<string> PrivilegedArgs(params string[] args)
+    {
+        var list = new List<string>();
+        if (Console.IsInputRedirected)
+            list.Add("-n");
+        list.AddRange(args);
+        return list;
     }
 
     private static void InstallOnRemote(Ui ui, string host, string publicKey)

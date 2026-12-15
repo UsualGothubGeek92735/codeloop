@@ -28,6 +28,7 @@ public sealed class Permissions
     public bool Ssh { get; set; } = true;
     public bool Browser { get; set; } = true;
     public bool Hardware { get; set; } = true;
+    public bool AllowAdmin { get; set; } = true;
     public List<string> AllowedTools { get; set; } = new();
     public List<string> DeniedTools { get; set; } = new();
     public List<string> ConfirmTools { get; set; } = new();
@@ -71,6 +72,7 @@ public sealed class Permissions
         text.AppendLine($"ssh:                  {OnOff(Ssh)}");
         text.AppendLine($"browser:              {OnOff(Browser)}");
         text.AppendLine($"hardware:             {OnOff(Hardware)}");
+        text.AppendLine($"admin/elevated:       {(AllowAdmin ? "allowed" : "blocked (No Admin)")}");
         text.AppendLine($"allowed tools:        {List(AllowedTools)}");
         text.AppendLine($"denied tools:         {List(DeniedTools)}");
         text.AppendLine($"confirm tools:        {List(ConfirmTools)}");
@@ -188,12 +190,17 @@ public sealed class PermissionPolicy
         if (tool.Dangerous && !Permissions.AllowDangerousTools)
             return PermissionResult.Deny("dangerous tools are disabled");
 
+        if (!Permissions.AllowAdmin && name == "install_tool")
+            return PermissionResult.Deny("No Admin mode blocks software installation");
+
         if (name is "run_shell" or "ssh_exec")
         {
             var command = args.ValueKind == JsonValueKind.Object &&
                           args.TryGetProperty("command", out var commandElement)
                 ? commandElement.GetString() ?? ""
                 : "";
+            if (!Permissions.AllowAdmin && CommandRisk.RequiresAdmin(command))
+                return PermissionResult.Deny("No Admin mode blocks commands that require elevated rights");
             foreach (var pattern in Permissions.DeniedCommandPatterns)
             {
                 try
