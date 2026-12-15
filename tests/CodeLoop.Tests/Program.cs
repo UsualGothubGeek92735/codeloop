@@ -225,6 +225,19 @@ var tests = new List<(string Name, Action Body)>
         var installer = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");
         Assert(policy.Evaluate(installer, Json(new { tool = "git" })).Decision == PermissionDecision.Deny, "installer blocked");
     }),
+    ("permissions offline mode blocks network and installs", () =>
+    {
+        var permissions = new Permissions { OfflineMode = true };
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var web = WebTools.Build().First(t => t.Name == "web_search");
+        Assert(policy.Evaluate(web, Json(new { query = "x" })).Decision == PermissionDecision.Deny, "web blocked");
+        var browser = BrowserTools.Build(new BrowserSession(headless: true), Path.GetTempPath()).First(t => t.Name == "browser_open");
+        Assert(policy.Evaluate(browser, Json(new { url = "https://example.com" })).Decision == PermissionDecision.Deny, "browser blocked");
+        var installer = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");
+        Assert(policy.Evaluate(installer, Json(new { tool = "git" })).Decision == PermissionDecision.Deny, "installer blocked");
+        var shell = ShellTools.Build(Path.GetTempPath()).First();
+        Assert(policy.Evaluate(shell, Json(new { command = "echo hi" })).Decision == PermissionDecision.Allow, "local shell still works");
+    }),
     ("audit log writes and reads entries", () =>
     {
         var path = Path.Combine(Path.GetTempPath(), "codeloop-audit-" + Guid.NewGuid().ToString("N") + ".jsonl");

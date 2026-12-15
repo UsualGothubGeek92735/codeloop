@@ -281,6 +281,7 @@ CodeLoop enforces a permission policy on every tool call, stored in `permissions
 - allowed/denied tools and confirmation lists
 - read-only mode
 - No Admin mode, which blocks elevated commands and software installation
+- offline mode, which blocks web, browser and software-install tools
 - network, SSH, browser and hardware switches
 - allowed/denied local paths and SSH hosts
 - regex rules that block shell/SSH commands
