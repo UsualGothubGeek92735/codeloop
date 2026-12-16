@@ -13,6 +13,7 @@ public sealed class Config
     public bool BrowserHeadless { get; set; } = true;
     public bool OpenEditorOnWrite { get; set; } = true;
     public bool VoiceEnabled { get; set; } = true;
+    public bool LiquidGlass { get; set; } = true;
     public string WakeWord { get; set; } = "CodeLoop";
     public string VoiceName { get; set; } = "";
     public string VoiceListenCommand { get; set; } = "";

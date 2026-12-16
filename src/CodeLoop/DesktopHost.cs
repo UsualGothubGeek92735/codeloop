@@ -209,6 +209,7 @@ public static class DesktopHost
             auditCount = new AuditLog().Count(),
             hardwareInfo = HardwareDetector.Describe(hardware),
             recommendedModel = HardwareDetector.RecommendModel(hardware).Name,
+            liquidGlass = session.Config.LiquidGlass,
             version = typeof(DesktopHost).Assembly.GetName().Version?.ToString(3) ?? "0.1.0",
         };
     }

@@ -128,7 +128,7 @@ public static class GtkDesktopHost
         gtk_window_set_icon_name(_window, "codeloop");
         gtk_window_set_position(_window, 1);
         g_signal_connect_data(_window, "destroy", Fp(OnDestroy), IntPtr.Zero, IntPtr.Zero, 0);
-        ApplyCss();
+        ApplyCss(_config.LiquidGlass);
 
         var root = gtk_box_new(1, 0);
         gtk_container_add(_window, root);
@@ -1004,9 +1004,9 @@ public static class GtkDesktopHost
 
     private static IntPtr Fp(Delegate callback) => Marshal.GetFunctionPointerForDelegate(callback);
 
-    private static void ApplyCss()
+    private static void ApplyCss(bool glass)
     {
-        const string css = """
+        const string baseCss = """
 window { background-color: #000000; color: #f2f2f7; }
 label { color: #f2f2f7; }
 .sidebar { background-color: #141416; padding: 14px; border-right: 1px solid #2c2c2e; }
@@ -1175,6 +1175,23 @@ entry {
 .footer-button {
   color: rgba(255,255,255,0.55);
 }
+""";
+
+        var css = glass
+            ? baseCss
+            : baseCss + """
+
+/* Flat theme when Liquid glass is disabled in the companion. */
+window { background-image: none; background-color: #0b0b0d; }
+.sidebar { background-color: #141416; background-image: none; box-shadow: none; border-right: 1px solid #2c2c2e; }
+.header { background-color: #1c1c1e; background-image: none; box-shadow: none; border-bottom: 1px solid #2c2c2e; }
+.composer { background-color: #1c1c1e; background-image: none; box-shadow: none; border-top: 1px solid #2c2c2e; }
+.assistant { background-color: #26262a; background-image: none; border: none; box-shadow: none; }
+.user { background-color: #0a84ff; background-image: none; border: none; box-shadow: none; }
+.chat-item-active { background-image: none; background-color: #0a84ff; border: none; box-shadow: none; }
+entry { background-color: #2c2c2e; border: 1px solid #3a3a3c; box-shadow: none; }
+.suggestion { background-color: #1c1c1e; border: 1px solid #2c2c2e; box-shadow: none; }
+.compose { background-color: #2c2c2e; border: none; }
 """;
 
         var provider = gtk_css_provider_new();

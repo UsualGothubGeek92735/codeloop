@@ -269,6 +269,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "autoApprove": false,
   "browserHeadless": true,
   "openEditorOnWrite": true,
+  "liquidGlass": true,
   "voiceEnabled": true,
   "wakeWord": "CodeLoop",
   "voiceName": "",
