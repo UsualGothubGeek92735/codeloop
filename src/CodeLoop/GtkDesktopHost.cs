@@ -1063,6 +1063,63 @@ entry:focus { border-color: #0a84ff; }
 .suggestion:hover { border-color: #0a84ff; background-color: #142033; }
 .chat-item { padding: 6px 8px; }
 .header-title { font-size: 13px; }
+
+/* Liquid-glass surfaces: translucent layers, top highlights, hairline borders, soft shadows. */
+window { background-image: linear-gradient(150deg, #08080a, #101018 48%, #08080a); }
+.sidebar {
+  background-color: rgba(22,22,26,0.82);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.0));
+  border-right: 1px solid rgba(255,255,255,0.08);
+  box-shadow: 1px 0 0 rgba(255,255,255,0.03), 8px 0 30px rgba(0,0,0,0.35);
+}
+.header {
+  background-color: rgba(30,30,34,0.78);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.01));
+  border-bottom: 1px solid rgba(255,255,255,0.09);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.04), 0 8px 26px rgba(0,0,0,0.35);
+}
+.composer {
+  background-color: rgba(26,26,30,0.80);
+  background-image: linear-gradient(0deg, rgba(255,255,255,0.04), rgba(255,255,255,0.0));
+  border-top: 1px solid rgba(255,255,255,0.09);
+  box-shadow: 0 -1px 0 rgba(255,255,255,0.03), 0 -8px 26px rgba(0,0,0,0.30);
+}
+entry {
+  background-color: rgba(58,58,62,0.55);
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.05);
+}
+.user {
+  background-color: rgba(10,132,255,0.92);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0.0));
+  border: 1px solid rgba(255,255,255,0.18);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.20), 0 6px 18px rgba(10,132,255,0.22);
+}
+.assistant {
+  background-color: rgba(52,52,56,0.66);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.0));
+  border: 1px solid rgba(255,255,255,0.09);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05), 0 8px 22px rgba(0,0,0,0.35);
+}
+.chat-item-active {
+  background-image: linear-gradient(180deg, rgba(64,156,255,0.95), rgba(10,132,255,0.80));
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow: 0 2px 10px rgba(10,132,255,0.28), 0 1px 0 rgba(255,255,255,0.20);
+}
+.send {
+  background-image: linear-gradient(180deg, #409cff, #0a84ff);
+  border: 1px solid rgba(255,255,255,0.20);
+  box-shadow: 0 2px 10px rgba(10,132,255,0.35), 0 1px 0 rgba(255,255,255,0.25);
+}
+.suggestion {
+  background-color: rgba(28,28,30,0.62);
+  border: 1px solid rgba(255,255,255,0.09);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.28), 0 1px 0 rgba(255,255,255,0.04);
+}
+.compose {
+  background-color: rgba(58,58,62,0.65);
+  border: 1px solid rgba(255,255,255,0.12);
+}
 """;
 
         var provider = gtk_css_provider_new();
