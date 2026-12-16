@@ -49,8 +49,6 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnSend = (_, _) => SendMessage();
     private static readonly WidgetCallback OnNewChat = (_, _) => NewChat();
     private static readonly WidgetCallback OnChatSelected = (_, data) => SelectChat(data.ToInt32());
-    private static readonly WidgetCallback OnDeleteChat = (_, _) => DeleteChat();
-    private static readonly WidgetCallback OnRenameChat = (_, _) => RenameChat();
     private static readonly WidgetCallback OnPermissions = (_, _) =>
         ShowInfo("Permissions", PermissionsStore.Load().Summary() + Environment.NewLine + Environment.NewLine + PermissionsStore.Path);
     private static readonly WidgetCallback OnAudit = (_, _) => ShowAudit();
@@ -182,8 +180,6 @@ public static class GtkDesktopHost
         gtk_box_pack_start(headerRight, _spinner, false, false, 0);
         _statusLabel = Label("Ready", "status", selectable: false);
         gtk_box_pack_start(headerRight, _statusLabel, false, false, 0);
-        gtk_box_pack_start(headerRight, Button("Rename", OnRenameChat), false, false, 0);
-        gtk_box_pack_start(headerRight, Button("Delete", OnDeleteChat), false, false, 0);
 
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
@@ -259,41 +255,6 @@ public static class GtkDesktopHost
             return;
         ChatStore.Delete(_currentChat.Id);
         _chats.Remove(_currentChat);
-    }
-
-    private static void DeleteChat()
-    {
-        if (_currentChat is null)
-            return;
-        if (!ShowConfirm($"Delete \"{_currentChat.Title}\"?"))
-            return;
-        ChatStore.Delete(_currentChat.Id);
-        _chats.Remove(_currentChat);
-        _currentChat = _chats.FirstOrDefault();
-        if (_currentChat is null)
-        {
-            _currentChat = null;
-            NewChat();
-        }
-        else
-        {
-            RenderChat(_currentChat);
-            UpdateHeader();
-            RebuildChatList();
-        }
-    }
-
-    private static void RenameChat()
-    {
-        if (_currentChat is null)
-            return;
-        var title = ShowInput("Rename chat", "Chat name", _currentChat.Title);
-        if (string.IsNullOrWhiteSpace(title))
-            return;
-        _currentChat.Title = title.Trim();
-        ChatStore.Save(_currentChat);
-        UpdateHeader();
-        RebuildChatList();
     }
 
     private static void RebuildChatList()
@@ -658,28 +619,6 @@ public static class GtkDesktopHost
         gtk_widget_show_all(dialog);
         gtk_dialog_run(dialog);
         gtk_widget_destroy(dialog);
-    }
-
-    private static string? ShowInput(string title, string prompt, string initial)
-    {
-        var dialog = gtk_dialog_new();
-        gtk_window_set_title(dialog, title);
-        gtk_window_set_transient_for(dialog, _window);
-        gtk_window_set_modal(dialog, 1);
-        gtk_dialog_add_button(dialog, "Cancel", 0);
-        gtk_dialog_add_button(dialog, "Save", 1);
-        gtk_dialog_set_default_response(dialog, 1);
-        var content = gtk_dialog_get_content_area(dialog);
-        gtk_box_pack_start(content, Label(Escape(prompt), null), false, false, 12);
-        var entry = gtk_entry_new();
-        gtk_entry_set_text(entry, initial);
-        gtk_entry_set_activates_default(entry, 1);
-        gtk_box_pack_start(content, entry, false, false, 12);
-        gtk_widget_show_all(dialog);
-        var response = gtk_dialog_run(dialog);
-        var value = Marshal.PtrToStringUTF8(gtk_entry_get_text(entry))?.Trim();
-        gtk_widget_destroy(dialog);
-        return response == 1 ? value : null;
     }
 
     private static bool ShowConfirm(string question)
@@ -1166,7 +1105,6 @@ entry:focus { border-color: #0a84ff; }
     [DllImport(Gtk)] private static extern IntPtr gtk_entry_get_text(IntPtr entry);
     [DllImport(Gtk)] private static extern void gtk_entry_set_text(IntPtr entry, string text);
     [DllImport(Gtk)] private static extern void gtk_entry_set_placeholder_text(IntPtr entry, string text);
-    [DllImport(Gtk)] private static extern void gtk_entry_set_activates_default(IntPtr entry, int activates);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_scrolled_window_new(IntPtr hAdjustment, IntPtr vAdjustment);
     [DllImport(Gtk)] private static extern void gtk_scrolled_window_set_policy(IntPtr scrolled, int hPolicy, int vPolicy);
@@ -1187,7 +1125,6 @@ entry:focus { border-color: #0a84ff; }
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_add_button(IntPtr dialog, string text, int responseId);
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_get_content_area(IntPtr dialog);
     [DllImport(Gtk)] private static extern int gtk_dialog_run(IntPtr dialog);
-    [DllImport(Gtk)] private static extern void gtk_dialog_set_default_response(IntPtr dialog, int responseId);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_css_provider_new();
     [DllImport(Gtk)] private static extern int gtk_css_provider_load_from_data(IntPtr provider, string data, nint length, IntPtr error);
