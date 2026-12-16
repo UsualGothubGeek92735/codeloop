@@ -285,6 +285,40 @@ var tests = new List<(string Name, Action Body)>
         var names = typeof(DesktopHost).Assembly.GetManifestResourceNames();
         Assert(names.Contains("CodeLoop.wwwroot.index.html"), "desktop UI embedded");
     }),
+    ("agent includes chat history", () =>
+    {
+        var llm = new FakeLlm(new[] { """{"final":"ok"}""", """{"issues":[]}""" });
+        var agent = new Agent(llm, new ToolRegistry(), new FakeUi());
+        agent.Run("next", new[] { new ChatMessage("user", "first"), new ChatMessage("assistant", "reply") });
+        var sent = llm.Calls[0];
+        Assert(sent.Any(m => m.Role == "user" && m.Content == "first"), "history user message included");
+        Assert(sent.Any(m => m.Role == "assistant" && m.Content == "reply"), "history assistant message included");
+    }),
+    ("chat store round-trip", () =>
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "codeloop-chats-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("CODELOOP_CONFIG_DIR");
+        Environment.SetEnvironmentVariable("CODELOOP_CONFIG_DIR", directory);
+        try
+        {
+            var chat = ChatStore.Create();
+            chat.Title = "Test chat";
+            chat.Messages.Add(new ChatMessageRecord { Role = "user", Text = "hello" });
+            ChatStore.Save(chat);
+            var loaded = ChatStore.LoadAll();
+            Assert(loaded.Count == 1, "one chat loaded");
+            Assert(loaded[0].Title == "Test chat", "title persisted");
+            Assert(loaded[0].Messages[0].Text == "hello", "message persisted");
+            ChatStore.Delete(chat.Id);
+            Assert(ChatStore.LoadAll().Count == 0, "chat deleted");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CODELOOP_CONFIG_DIR", previous);
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }),
     ("installation repair, idempotency and delete", () =>
     {
         var root = Path.Combine(Path.GetTempPath(), "codeloop-install-" + Guid.NewGuid().ToString("N"));
@@ -376,7 +410,13 @@ sealed class FakeLlm : ILlm
 
     public FakeLlm(IEnumerable<string> replies) => _replies = new Queue<string>(replies);
 
-    public string Chat(IReadOnlyList<ChatMessage> messages) => _replies.Dequeue();
+    public List<IReadOnlyList<ChatMessage>> Calls { get; } = new();
+
+    public string Chat(IReadOnlyList<ChatMessage> messages)
+    {
+        Calls.Add(messages);
+        return _replies.Dequeue();
+    }
 }
 
 sealed class FakeUi : IAgentUi

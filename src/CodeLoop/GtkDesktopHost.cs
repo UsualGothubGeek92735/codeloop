@@ -6,9 +6,8 @@ using System.Text.RegularExpressions;
 namespace CodeLoop;
 
 /// <summary>
-/// Native desktop chat UI on Linux using GTK3 directly (no web page, no browser,
-/// no terminal). A GTK window with a sidebar, styled transcript, composer and
-/// dialogs drives the same agent as the CLI.
+/// Native desktop chat on Linux using GTK3 directly (no browser, no web page).
+/// Apple-Messages-style dark layout with a persistent chat history sidebar.
 /// </summary>
 public static class GtkDesktopHost
 {
@@ -23,30 +22,16 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnDestroy = (_, _) => gtk_main_quit();
     private static readonly WidgetCallback OnSend = (_, _) => SendMessage();
     private static readonly WidgetCallback OnNewChat = (_, _) => NewChat();
-    private static readonly WidgetCallback OnPermissions = (_, _) => ShowInfo("Permissions", PermissionsStore.Load().Summary() + Environment.NewLine + Environment.NewLine + PermissionsStore.Path);
+    private static readonly WidgetCallback OnChatSelected = (_, data) => SelectChat(data.ToInt32());
+    private static readonly WidgetCallback OnDeleteChat = (_, _) => DeleteChat();
+    private static readonly WidgetCallback OnRenameChat = (_, _) => RenameChat();
+    private static readonly WidgetCallback OnPermissions = (_, _) =>
+        ShowInfo("Permissions", PermissionsStore.Load().Summary() + Environment.NewLine + Environment.NewLine + PermissionsStore.Path);
     private static readonly WidgetCallback OnAudit = (_, _) => ShowAudit();
     private static readonly WidgetCallback OnSsh = (_, _) => ShowInfo("SSH status", SshSetup.StatusReport());
     private static readonly WidgetCallback OnManage = (_, _) => ShowManage();
-    private static readonly (string Label, string Prompt)[] SuggestionItems =
-    {
-        ("Debug", "/debug"),
-        ("SSH debug", "/ssh-debug"),
-        ("Run tests", "/test"),
-        ("Explain folder", "/explain the files in this folder"),
-    };
-
-    private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
-    private static readonly WidgetCallback OnCopy = (_, _) => CopyLastAnswer();
     private static readonly WidgetCallback OnVoice = (_, _) => ToggleVoice();
-    private static readonly WidgetCallback OnSuggestion = (_, data) =>
-    {
-        var index = data.ToInt32();
-        if (index < 0 || index >= SuggestionItems.Length)
-            return;
-        gtk_entry_set_text(_entry, SuggestionItems[index].Prompt);
-        gtk_widget_grab_focus(_entry);
-        SendMessage();
-    };
+    private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
     private static readonly IdleCallback OnIdle = InvokeIdle;
 
     private static IntPtr _window;
@@ -56,15 +41,18 @@ public static class GtkDesktopHost
     private static IntPtr _sendButton;
     private static IntPtr _spinner;
     private static IntPtr _statusLabel;
-    private static IntPtr _modelLabel;
-    private static IntPtr _suggestions;
-    private static string _lastAssistantText = "";
-    private static CancellationTokenSource? _voiceCancellation;
+    private static IntPtr _headerTitle;
+    private static IntPtr _chatList;
+
     private static readonly List<IntPtr> ChatWidgets = new();
+    private static readonly List<IntPtr> ChatListWidgets = new();
+    private static List<ChatSession> _chats = new();
+    private static ChatSession? _currentChat;
     private static Config _config = new();
     private static string _workdir = ".";
     private static bool _assumeYes;
     private static bool _busy;
+    private static CancellationTokenSource? _voiceCancellation;
 
     public static bool TryRun(Config config, string workdir, bool assumeYes)
     {
@@ -78,9 +66,23 @@ public static class GtkDesktopHost
             _config = config;
             _workdir = Path.GetFullPath(workdir);
             _assumeYes = assumeYes;
+
+            _chats = ChatStore.LoadAll().ToList();
+            if (_chats.Count == 0)
+            {
+                var first = ChatStore.Create();
+                ChatStore.Save(first);
+                _chats.Add(first);
+            }
+            _currentChat = _chats[0];
+
             BuildWindow();
+            RenderChat(_currentChat);
+            UpdateHeader();
+            RebuildChatList();
             gtk_widget_show_all(_window);
             gtk_widget_hide(_spinner);
+            gtk_widget_grab_focus(_entry);
             Preflight();
             gtk_main();
             return true;
@@ -91,12 +93,14 @@ public static class GtkDesktopHost
         }
     }
 
+    // ---------------------------------------------------------------- layout
+
     private static void BuildWindow()
     {
         var permissions = PermissionsStore.Load();
         _window = gtk_window_new(0);
         gtk_window_set_title(_window, "CodeLoop");
-        gtk_window_set_default_size(_window, 1180, 760);
+        gtk_window_set_default_size(_window, 1220, 780);
         gtk_window_set_icon_name(_window, "codeloop");
         gtk_window_set_position(_window, 1);
         g_signal_connect_data(_window, "destroy", Fp(OnDestroy), IntPtr.Zero, IntPtr.Zero, 0);
@@ -105,158 +109,319 @@ public static class GtkDesktopHost
         var root = gtk_box_new(1, 0);
         gtk_container_add(_window, root);
 
-        // Sidebar
-        var sidebar = gtk_box_new(0, 10);
-        gtk_widget_set_size_request(sidebar, 252, -1);
+        // Sidebar -------------------------------------------------------
+        var sidebar = gtk_box_new(0, 8);
+        gtk_widget_set_size_request(sidebar, 272, -1);
         AddClass(sidebar, "sidebar");
         gtk_box_pack_start(root, sidebar, false, false, 0);
 
-        var brand = Label("<span size=\"x-large\" weight=\"bold\">◆ CodeLoop</span>", "brand", selectable: false);
+        var brand = Label("<span size=\"large\" weight=\"bold\">◆ CodeLoop</span>", "brand", selectable: false);
         gtk_box_pack_start(sidebar, brand, false, false, 0);
         gtk_box_pack_start(sidebar, Label("local AI agent", "sub", selectable: false), false, false, 0);
-        gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 4);
 
-        gtk_box_pack_start(sidebar, Label("MODEL", "section", selectable: false), false, false, 4);
-        _modelLabel = Label(Escape(_config.Model), "value", selectable: false);
-        gtk_box_pack_start(sidebar, _modelLabel, false, false, 0);
-        gtk_box_pack_start(sidebar, Label("PROFILE", "section", selectable: false), false, false, 4);
-        gtk_box_pack_start(sidebar, Label(Escape(permissions.Profile), "value", selectable: false), false, false, 0);
-        gtk_box_pack_start(sidebar, Label("WORKDIR", "section", selectable: false), false, false, 4);
-        gtk_box_pack_start(sidebar, Label(Escape(ShortPath(_workdir)), "value", selectable: false), false, false, 0);
-        gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 6);
+        var newChat = Button("＋  New chat", OnNewChat);
+        AddClass(newChat, "new-chat");
+        gtk_box_pack_start(sidebar, newChat, false, false, 4);
 
-        gtk_box_pack_start(sidebar, Button("New chat", OnNewChat), false, false, 0);
-        gtk_box_pack_start(sidebar, Button("Voice chat", OnVoice), false, false, 0);
-        gtk_box_pack_start(sidebar, Button("Permissions", OnPermissions), false, false, 0);
-        gtk_box_pack_start(sidebar, Button("Audit log", OnAudit), false, false, 0);
-        gtk_box_pack_start(sidebar, Button("SSH status", OnSsh), false, false, 0);
-        gtk_box_pack_start(sidebar, Button("Manage app", OnManage), false, false, 0);
-        gtk_box_pack_end(sidebar, Button("Quit", OnQuit), false, false, 0);
+        var listScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
+        gtk_scrolled_window_set_policy(listScrolled, 1, 1);
+        AddClass(listScrolled, "chat-list");
+        _chatList = gtk_box_new(0, 3);
+        gtk_container_add(listScrolled, _chatList);
+        gtk_box_pack_start(sidebar, listScrolled, true, true, 0);
 
-        // Main
+        var footer = gtk_box_new(0, 4);
+        AddFooterRow(footer, Button("Permissions", OnPermissions), Button("Audit", OnAudit));
+        AddFooterRow(footer, Button("SSH", OnSsh), Button("Manage", OnManage));
+        AddFooterRow(footer, Button("Voice", OnVoice), Button("Quit", OnQuit));
+        gtk_box_pack_end(sidebar, footer, false, false, 0);
+
+        // Main ----------------------------------------------------------
         var main = gtk_box_new(0, 0);
         gtk_box_pack_start(root, main, true, true, 0);
 
-        var header = gtk_box_new(1, 8);
+        var header = gtk_box_new(1, 10);
         AddClass(header, "header");
         gtk_box_pack_start(main, header, false, false, 0);
-        gtk_box_pack_start(header, Label("<b>CodeLoop</b>", null, selectable: false), false, false, 0);
-        _spinner = gtk_spinner_new();
-        gtk_widget_hide(_spinner);
-        _statusLabel = Label("Ready", "status", selectable: false);
+        _headerTitle = Label("<b>New chat</b>", "header-title", selectable: false);
+        gtk_box_pack_start(header, _headerTitle, false, false, 0);
+
         var headerRight = gtk_box_new(1, 8);
         gtk_box_pack_end(header, headerRight, false, false, 0);
+        _spinner = gtk_spinner_new();
+        gtk_widget_hide(_spinner);
         gtk_box_pack_start(headerRight, _spinner, false, false, 0);
+        _statusLabel = Label("Ready", "status", selectable: false);
         gtk_box_pack_start(headerRight, _statusLabel, false, false, 0);
-        gtk_box_pack_start(headerRight, Button("New", OnNewChat), false, false, 0);
-        gtk_box_pack_start(headerRight, Button("Copy", OnCopy), false, false, 0);
+        gtk_box_pack_start(headerRight, Button("Rename", OnRenameChat), false, false, 0);
+        gtk_box_pack_start(headerRight, Button("Delete", OnDeleteChat), false, false, 0);
 
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
-        AddClass(_chatScrolled, "chat");
-        _chatBox = gtk_box_new(0, 7);
-        gtk_widget_set_margin_start(_chatBox, 18);
-        gtk_widget_set_margin_end(_chatBox, 18);
-        gtk_widget_set_margin_top(_chatBox, 14);
-        gtk_widget_set_margin_bottom(_chatBox, 14);
+        AddClass(_chatScrolled, "chat-area");
+        _chatBox = gtk_box_new(0, 4);
+        gtk_widget_set_margin_start(_chatBox, 20);
+        gtk_widget_set_margin_end(_chatBox, 20);
+        gtk_widget_set_margin_top(_chatBox, 16);
+        gtk_widget_set_margin_bottom(_chatBox, 16);
+        AddClass(_chatBox, "chat-area");
         gtk_container_add(_chatScrolled, _chatBox);
         gtk_box_pack_start(main, _chatScrolled, true, true, 0);
 
-        _suggestions = gtk_box_new(1, 6);
-        AddClass(_suggestions, "suggestions");
-        gtk_box_pack_start(main, _suggestions, false, false, 0);
-        for (var index = 0; index < SuggestionItems.Length; index++)
-        {
-            var chip = gtk_button_new_with_label(SuggestionItems[index].Label);
-            g_signal_connect_data(chip, "clicked", Fp(OnSuggestion), new IntPtr(index), IntPtr.Zero, 0);
-            gtk_box_pack_start(_suggestions, chip, false, false, 0);
-        }
-
-        var composer = gtk_box_new(0, 8);
+        var composer = gtk_box_new(1, 8);
         AddClass(composer, "composer");
         _entry = gtk_entry_new();
-        gtk_entry_set_placeholder_text(_entry, "Ask CodeLoop to build, fix, run or research something…");
+        gtk_entry_set_placeholder_text(_entry, "Message CodeLoop…");
         g_signal_connect_data(_entry, "activate", Fp(OnSend), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_box_pack_start(composer, _entry, true, true, 0);
-        _sendButton = Button("Send", OnSend);
+        _sendButton = Button("↑", OnSend);
+        gtk_widget_set_size_request(_sendButton, 36, 34);
         AddClass(_sendButton, "send");
         gtk_box_pack_start(composer, _sendButton, false, false, 0);
         gtk_box_pack_start(main, composer, false, false, 0);
-        var hint = Label("Enter to send · /debug and /ssh-debug are AI task commands · risky actions ask first", "hint", selectable: false);
-        gtk_widget_set_halign(hint, 3);
-        gtk_box_pack_start(main, hint, false, false, 0);
-
-        AddChat("assistant", MarkdownToPango(
-            "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"),
-            role: "◆ CodeLoop");
     }
 
-    private static void Preflight()
+    private static void AddFooterRow(IntPtr footer, params IntPtr[] buttons)
     {
-        _ = Task.Run(() =>
+        var row = gtk_box_new(1, 4);
+        foreach (var button in buttons)
         {
-            try
-            {
-                SshSetup.EnsureBasics(new Ui());
-                var ssh = SshSetup.StatusReport().Replace(Environment.NewLine, "  ·  ");
-                Post(() => AddChat("thought", Escape("SSH: " + ssh)));
-            }
-            catch (Exception ex)
-            {
-                Post(() => AddChat("error", "SSH setup failed: " + Escape(ex.Message)));
-            }
+            AddClass(button, "footer-button");
+            gtk_box_pack_start(row, button, true, true, 0);
+        }
+        gtk_box_pack_start(footer, row, false, false, 0);
+    }
 
-            try
-            {
-                if (!Bootstrap.ServerUp(_config.OllamaUrl))
-                {
-                    Post(() => AddChat(
-                        "error",
-                        $"Ollama is offline at {Escape(_config.OllamaUrl)}. Run `codeloop setup` or start it."));
-                    return;
-                }
-                var models = new OllamaClient(_config.Model, _config.OllamaUrl).ListModels();
-                if (models.Count == 0)
-                {
-                    Post(() => AddChat("error", "No Ollama model is installed. Run `codeloop setup`."));
-                    return;
-                }
+    // ---------------------------------------------------------------- chats
 
-                var model = _config.Model;
-                if (!models.Contains(model))
-                {
-                    var recommended = HardwareDetector.RecommendModel(HardwareDetector.Detect()).Name;
-                    model = models.Contains(recommended)
-                        ? recommended
-                        : models.FirstOrDefault(name => name.Contains("coder", StringComparison.OrdinalIgnoreCase))
-                          ?? models[0];
-                    var chosen = model;
-                    Post(() =>
-                    {
-                        _config.Model = chosen;
-                        gtk_label_set_markup(_modelLabel, Escape(chosen));
-                        AddChat("review", $"Configured model was missing; using {Escape(chosen)}.");
-                    });
-                }
-                Post(() => AddChat("assistant", $"Model ready: {Escape(model)}"));
-            }
-            catch (Exception ex)
-            {
-                Post(() => AddChat("error", "Model check failed: " + Escape(ex.Message)));
-            }
+    private static void NewChat()
+    {
+        PruneEmptyChat();
+        var chat = ChatStore.Create();
+        ChatStore.Save(chat);
+        _chats.Insert(0, chat);
+        _currentChat = chat;
+        RenderChat(chat);
+        UpdateHeader();
+        RebuildChatList();
+        gtk_widget_grab_focus(_entry);
+    }
+
+    private static void SelectChat(int index)
+    {
+        if (index < 0 || index >= _chats.Count)
+            return;
+        var target = _chats[index];
+        if (ReferenceEquals(target, _currentChat))
+            return;
+        PruneEmptyChat();
+        _currentChat = target;
+        RenderChat(target);
+        UpdateHeader();
+        RebuildChatList();
+        gtk_widget_grab_focus(_entry);
+    }
+
+    private static void PruneEmptyChat()
+    {
+        if (_currentChat is not { Messages.Count: 0 })
+            return;
+        ChatStore.Delete(_currentChat.Id);
+        _chats.Remove(_currentChat);
+    }
+
+    private static void DeleteChat()
+    {
+        if (_currentChat is null)
+            return;
+        if (!ShowConfirm($"Delete \"{_currentChat.Title}\"?"))
+            return;
+        ChatStore.Delete(_currentChat.Id);
+        _chats.Remove(_currentChat);
+        _currentChat = _chats.FirstOrDefault();
+        if (_currentChat is null)
+        {
+            _currentChat = null;
+            NewChat();
+        }
+        else
+        {
+            RenderChat(_currentChat);
+            UpdateHeader();
+            RebuildChatList();
+        }
+    }
+
+    private static void RenameChat()
+    {
+        if (_currentChat is null)
+            return;
+        var title = ShowInput("Rename chat", "Chat name", _currentChat.Title);
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+        _currentChat.Title = title.Trim();
+        ChatStore.Save(_currentChat);
+        UpdateHeader();
+        RebuildChatList();
+    }
+
+    private static void RebuildChatList()
+    {
+        foreach (var widget in ChatListWidgets)
+            gtk_widget_destroy(widget);
+        ChatListWidgets.Clear();
+
+        _chats = _chats
+            .OrderByDescending(chat => chat.UpdatedAt, StringComparer.Ordinal)
+            .ToList();
+        for (var index = 0; index < _chats.Count; index++)
+        {
+            var chat = _chats[index];
+            var item = gtk_button_new();
+            AddClass(item, "chat-item");
+            if (ReferenceEquals(chat, _currentChat))
+                AddClass(item, "chat-item-active");
+
+            var box = gtk_box_new(0, 1);
+            var title = Label(
+                "<b>" + Escape(Trim(chat.Title, 26)) + "</b>",
+                "chat-title",
+                selectable: false);
+            var preview = Label(
+                Escape(Trim(Preview(chat), 40)),
+                "chat-preview",
+                selectable: false);
+            gtk_label_set_ellipsize(preview, 3);
+            gtk_box_pack_start(box, title, false, false, 0);
+            gtk_box_pack_start(box, preview, false, false, 0);
+            gtk_container_add(item, box);
+            g_signal_connect_data(item, "clicked", Fp(OnChatSelected), new IntPtr(index), IntPtr.Zero, 0);
+            gtk_box_pack_start(_chatList, item, false, false, 0);
+            gtk_widget_show_all(item);
+            ChatListWidgets.Add(item);
+        }
+    }
+
+    private static string Preview(ChatSession chat)
+    {
+        var last = chat.Messages.LastOrDefault();
+        if (last is null)
+            return "No messages yet";
+        return last.Text.Replace("\r", " ").Replace("\n", " ").Trim();
+    }
+
+    private static void UpdateHeader()
+    {
+        var title = _currentChat?.Title ?? "New chat";
+        gtk_label_set_markup(_headerTitle, "<b>" + Escape(Trim(title, 42)) + "</b>");
+    }
+
+    // ---------------------------------------------------------------- transcript
+
+    private static void RenderChat(ChatSession chat)
+    {
+        foreach (var widget in ChatWidgets)
+            gtk_widget_destroy(widget);
+        ChatWidgets.Clear();
+
+        if (chat.Messages.Count == 0)
+        {
+            AddChat(
+                "assistant",
+                MarkdownToPango(
+                    "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"));
+            return;
+        }
+        foreach (var message in chat.Messages)
+            RenderMessage(message.Role, message.Text);
+        ScrollToBottom();
+    }
+
+    private static void RenderMessage(string role, string text)
+    {
+        switch (role)
+        {
+            case "user":
+                AddChat("user", Escape(text), alignEnd: true);
+                break;
+            case "assistant":
+                AddChat("assistant", MarkdownToPango(text));
+                break;
+            case "tool":
+                RenderTool(text);
+                break;
+            case "thought":
+                AddChat("thought", "<i>∴ " + Escape(Trim(text, 220)) + "</i>");
+                break;
+            case "observation":
+                AddObservation(text);
+                break;
+            case "review":
+                AddChat(
+                    text.Contains("clean", StringComparison.OrdinalIgnoreCase) ? "review-clean" : "review",
+                    "◇ " + Escape(text));
+                break;
+            case "error":
+                AddChat("error", "✖ " + Escape(text));
+                break;
+            default:
+                AddChat("assistant", Escape(text));
+                break;
+        }
+    }
+
+    private static void RenderTool(string text)
+    {
+        var space = text.IndexOf(' ');
+        var name = space < 0 ? text : text[..space];
+        var rest = space < 0 ? "" : text[(space + 1)..];
+        AddChat(
+            "tool",
+            $"◆ <b>{Escape(name)}</b>  <span foreground=\"#8b9bb4\">{Escape(Trim(rest, 160))}</span>");
+    }
+
+    private static void Persist(string role, string text)
+    {
+        if (_currentChat is null)
+            NewChat();
+        _currentChat!.Messages.Add(new ChatMessageRecord
+        {
+            Role = role,
+            Text = text,
+            Timestamp = DateTimeOffset.Now.ToString("o"),
         });
+        if (_currentChat.Title == "New chat" && role == "user")
+            _currentChat.Title = Trim(text.Replace("\n", " "), 36);
+        ChatStore.Save(_currentChat);
+    }
+
+    private static IReadOnlyList<ChatMessage>? BuildHistory()
+    {
+        if (_currentChat is null)
+            return null;
+        var history = _currentChat.Messages
+            .Where(message => message.Role is "user" or "assistant")
+            .TakeLast(12)
+            .Select(message => new ChatMessage(
+                message.Role,
+                message.Text.Length > 2000 ? message.Text[..2000] : message.Text))
+            .ToList();
+        return history.Count == 0 ? null : history;
     }
 
     private static void SendMessage()
     {
-        if (_busy)
+        if (_busy || _currentChat is null)
             return;
         var text = Marshal.PtrToStringUTF8(gtk_entry_get_text(_entry))?.Trim();
         if (string.IsNullOrEmpty(text))
             return;
+
         gtk_entry_set_text(_entry, "");
-        gtk_widget_hide(_suggestions);
-        AddChat("user", Escape(text), alignEnd: true, role: "You");
+        var history = BuildHistory();
+        Persist("user", text);
+        AddChat("user", Escape(text), alignEnd: true);
+        RebuildChatList();
         SetBusy(true);
 
         var session = new DesktopSession(_config, _workdir, _assumeYes);
@@ -266,11 +431,12 @@ public static class GtkDesktopHost
             try
             {
                 var agent = session.CreateAgent(ui);
-                var answer = agent.Run(text);
+                var answer = agent.Run(text, history);
                 Post(() =>
                 {
-                    _lastAssistantText = answer;
-                    AddChat("assistant", MarkdownToPango(answer), role: "◆ CodeLoop");
+                    Persist("assistant", answer);
+                    AddChat("assistant", MarkdownToPango(answer));
+                    RebuildChatList();
                     SetBusy(false);
                 });
             }
@@ -278,7 +444,8 @@ public static class GtkDesktopHost
             {
                 Post(() =>
                 {
-                    AddChat("error", Escape($"Error: {ex.Message}"));
+                    Persist("error", ex.Message);
+                    AddChat("error", "✖ " + Escape(ex.Message));
                     SetBusy(false);
                 });
             }
@@ -300,103 +467,114 @@ public static class GtkDesktopHost
             gtk_spinner_stop(_spinner);
             gtk_widget_hide(_spinner);
             gtk_label_set_markup(_statusLabel, "Ready");
-        }
-        if (!busy)
             gtk_widget_grab_focus(_entry);
+        }
     }
 
     private static void SetStatus(string text) => gtk_label_set_markup(_statusLabel, Escape(text));
 
-    private static void NewChat()
+    private static void AddChat(string cssClass, string markup, bool alignEnd = false)
     {
-        if (_busy)
-            return;
-        foreach (var widget in ChatWidgets)
-            gtk_widget_destroy(widget);
-        ChatWidgets.Clear();
-        _lastAssistantText = "";
-        gtk_widget_show(_suggestions);
-        AddChat("assistant", MarkdownToPango("New chat. What should we build?"), role: "◆ CodeLoop");
+        var label = gtk_label_new(null);
+        gtk_label_set_markup(label, markup);
+        gtk_label_set_line_wrap(label, 1);
+        gtk_label_set_line_wrap_mode(label, 2);
+        gtk_label_set_xalign(label, 0);
+        gtk_label_set_selectable(label, 1);
+        gtk_label_set_max_width_chars(label, cssClass == "user" ? 60 : 100);
+        gtk_widget_set_halign(label, alignEnd ? 2 : 1);
+        AddClass(label, cssClass);
+        gtk_box_pack_start(_chatBox, label, false, false, 0);
+        gtk_widget_show(label);
+        ChatWidgets.Add(label);
+        ScrollToBottom();
     }
 
-    private static void ToggleVoice()
+    private static void AddObservation(string text)
     {
-        if (_voiceCancellation is not null)
-        {
-            _voiceCancellation.Cancel();
-            _voiceCancellation.Dispose();
-            _voiceCancellation = null;
-            AddChat("tool", "<b>voice</b> stopped");
-            return;
-        }
+        var isError = text.StartsWith("ERROR", StringComparison.Ordinal) ||
+                      text.StartsWith("DENIED", StringComparison.Ordinal) ||
+                      text.StartsWith("BLOCKED", StringComparison.Ordinal);
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var preview = string.Join('\n', lines.Take(12).Select(line => Trim(line, 150)));
+        if (lines.Length > 12)
+            preview += $"\n… {lines.Length - 12} more line(s)";
 
-        if (!_config.VoiceEnabled)
-        {
-            ShowInfo(
-                "Voice chat",
-                "Voice chat is turned off. Enable it in the CodeLoop Companion app (Voice → Voice chat).");
-            return;
-        }
-
-        var backends = Voice.Detect(_config);
-        if (!backends.ReadyForChat)
-        {
-            ShowInfo("Voice chat", backends.Details);
-            return;
-        }
-
-        _voiceCancellation = new CancellationTokenSource();
-        var token = _voiceCancellation.Token;
-        AddChat(
-            "tool",
-            $"<b>voice</b> listening for \"{Escape(_config.WakeWord)}\" - click Voice chat again to stop");
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                Voice.RunSession(
-                    _config,
-                    message => Post(() => AddChat("thought", Escape(message))),
-                    prompt =>
-                    {
-                        var session = new DesktopSession(_config, _workdir, _assumeYes);
-                        var agentUi = new GtkAgentUi();
-                        var agent = session.CreateAgent(agentUi);
-                        var answer = agent.Run(prompt);
-                        Post(() =>
-                        {
-                            _lastAssistantText = answer;
-                            AddChat("assistant", MarkdownToPango(answer), role: "◆ CodeLoop");
-                        });
-                        return answer;
-                    },
-                    token);
-            }
-            finally
-            {
-                Post(() =>
-                {
-                    _voiceCancellation?.Dispose();
-                    _voiceCancellation = null;
-                });
-            }
-        });
+        var expander = gtk_expander_new(isError ? "error details" : $"output · {lines.Length} line(s)");
+        gtk_expander_set_expanded(expander, isError ? 1 : 0);
+        var label = Label(Escape(preview), "observation-text");
+        gtk_container_add(expander, label);
+        AddClass(expander, "expander");
+        gtk_box_pack_start(_chatBox, expander, false, false, 0);
+        gtk_widget_show_all(expander);
+        ChatWidgets.Add(expander);
+        ScrollToBottom();
     }
 
-    private static void CopyLastAnswer()
-    {        if (string.IsNullOrEmpty(_lastAssistantText))
-            return;
-        try
-        {
-            var atom = gdk_atom_intern("CLIPBOARD", 0);
-            var clipboard = gtk_clipboard_get(atom);
-            gtk_clipboard_set_text(clipboard, _lastAssistantText, -1);
-            SetStatus("Copied");
-        }
-        catch
-        {
-            // Clipboard can be unavailable in headless sessions.
-        }
+    private static void ScrollToBottom()
+    {
+        var adjustment = gtk_scrolled_window_get_vadjustment(_chatScrolled);
+        var upper = gtk_adjustment_get_upper(adjustment);
+        var page = gtk_adjustment_get_page_size(adjustment);
+        gtk_adjustment_set_value(adjustment, Math.Max(0, upper - page));
+    }
+
+    // ---------------------------------------------------------------- dialogs
+
+    private static void ShowInfo(string title, string text)
+    {
+        var dialog = gtk_dialog_new();
+        gtk_window_set_title(dialog, title);
+        gtk_window_set_transient_for(dialog, _window);
+        gtk_window_set_modal(dialog, 1);
+        gtk_dialog_add_button(dialog, "Close", 0);
+        var content = gtk_dialog_get_content_area(dialog);
+        var label = Label(Escape(text), "dialog-text");
+        var scrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
+        gtk_widget_set_size_request(scrolled, 620, 360);
+        gtk_container_add(scrolled, label);
+        gtk_box_pack_start(content, scrolled, true, true, 12);
+        gtk_widget_show_all(dialog);
+        gtk_dialog_run(dialog);
+        gtk_widget_destroy(dialog);
+    }
+
+    private static string? ShowInput(string title, string prompt, string initial)
+    {
+        var dialog = gtk_dialog_new();
+        gtk_window_set_title(dialog, title);
+        gtk_window_set_transient_for(dialog, _window);
+        gtk_window_set_modal(dialog, 1);
+        gtk_dialog_add_button(dialog, "Cancel", 0);
+        gtk_dialog_add_button(dialog, "Save", 1);
+        gtk_dialog_set_default_response(dialog, 1);
+        var content = gtk_dialog_get_content_area(dialog);
+        gtk_box_pack_start(content, Label(Escape(prompt), null), false, false, 12);
+        var entry = gtk_entry_new();
+        gtk_entry_set_text(entry, initial);
+        gtk_entry_set_activates_default(entry, 1);
+        gtk_box_pack_start(content, entry, false, false, 12);
+        gtk_widget_show_all(dialog);
+        var response = gtk_dialog_run(dialog);
+        var value = Marshal.PtrToStringUTF8(gtk_entry_get_text(entry))?.Trim();
+        gtk_widget_destroy(dialog);
+        return response == 1 ? value : null;
+    }
+
+    private static bool ShowConfirm(string question)
+    {
+        var dialog = gtk_dialog_new();
+        gtk_window_set_title(dialog, "CodeLoop");
+        gtk_window_set_transient_for(dialog, _window);
+        gtk_window_set_modal(dialog, 1);
+        gtk_dialog_add_button(dialog, "Deny", 0);
+        gtk_dialog_add_button(dialog, "Approve", 1);
+        var content = gtk_dialog_get_content_area(dialog);
+        gtk_box_pack_start(content, Label(Escape(question), "dialog-text"), false, false, 16);
+        gtk_widget_show_all(dialog);
+        var response = gtk_dialog_run(dialog);
+        gtk_widget_destroy(dialog);
+        return response == 1;
     }
 
     private static void ShowAudit()
@@ -455,99 +633,266 @@ public static class GtkDesktopHost
         });
     }
 
-    private static void ShowInfo(string title, string text)
+    private static void ToggleVoice()
     {
-        var dialog = gtk_dialog_new();
-        gtk_window_set_title(dialog, title);
-        gtk_window_set_transient_for(dialog, _window);
-        gtk_window_set_modal(dialog, 1);
-        gtk_dialog_add_button(dialog, "Close", 0);
-        var content = gtk_dialog_get_content_area(dialog);
-        var label = Label(Escape(text), "dialog-text");
-        gtk_label_set_selectable(label, 1);
-        var scrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
-        gtk_widget_set_size_request(scrolled, 620, 360);
-        gtk_container_add(scrolled, label);
-        gtk_box_pack_start(content, scrolled, true, true, 12);
-        gtk_widget_show_all(dialog);
-        gtk_dialog_run(dialog);
-        gtk_widget_destroy(dialog);
-    }
-
-    private static bool ShowConfirm(string question)
-    {
-        var dialog = gtk_dialog_new();
-        gtk_window_set_title(dialog, "CodeLoop");
-        gtk_window_set_transient_for(dialog, _window);
-        gtk_window_set_modal(dialog, 1);
-        gtk_dialog_add_button(dialog, "Deny", 0);
-        gtk_dialog_add_button(dialog, "Approve", 1);
-        var content = gtk_dialog_get_content_area(dialog);
-        var label = Label(Escape(question), "dialog-text");
-        gtk_box_pack_start(content, label, false, false, 16);
-        gtk_widget_show_all(dialog);
-        var response = gtk_dialog_run(dialog);
-        gtk_widget_destroy(dialog);
-        return response == 1;
-    }
-
-    // ---------------------------------------------------------------- chat rendering
-
-    private static void AddChat(string cssClass, string markup, bool alignEnd = false, string? role = null)
-    {
-        if (role is not null)
+        if (_voiceCancellation is not null)
         {
-            var header = Label(role, "role", selectable: false);
-            if (alignEnd)
-                gtk_widget_set_halign(header, 2);
-            gtk_box_pack_start(_chatBox, header, false, false, 0);
-            gtk_widget_show(header);
-            ChatWidgets.Add(header);
+            _voiceCancellation.Cancel();
+            _voiceCancellation.Dispose();
+            _voiceCancellation = null;
+            AddChat("tool", "<b>voice</b> stopped");
+            return;
+        }
+        if (!_config.VoiceEnabled)
+        {
+            ShowInfo("Voice chat", "Voice chat is turned off. Enable it in the CodeLoop Companion app (Voice → Voice chat).");
+            return;
         }
 
+        var backends = Voice.Detect(_config);
+        if (!backends.ReadyForChat)
+        {
+            ShowInfo("Voice chat", backends.Details);
+            return;
+        }
+
+        _voiceCancellation = new CancellationTokenSource();
+        var token = _voiceCancellation.Token;
+        AddChat("tool", $"<b>voice</b> listening for \"{Escape(_config.WakeWord)}\" - click Voice again to stop");
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Voice.RunSession(
+                    _config,
+                    message => Post(() => AddChat("thought", Escape(message))),
+                    prompt =>
+                    {
+                        var session = new DesktopSession(_config, _workdir, _assumeYes);
+                        var agentUi = new GtkAgentUi();
+                        var agent = session.CreateAgent(agentUi);
+                        var answer = agent.Run(prompt);
+                        Post(() =>
+                        {
+                            Persist("assistant", answer);
+                            AddChat("assistant", MarkdownToPango(answer));
+                            RebuildChatList();
+                        });
+                        return answer;
+                    },
+                    token);
+            }
+            finally
+            {
+                Post(() =>
+                {
+                    _voiceCancellation?.Dispose();
+                    _voiceCancellation = null;
+                });
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- preflight
+
+    private static void Preflight()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                SshSetup.EnsureBasics(new Ui());
+                var ssh = SshSetup.StatusReport().Replace(Environment.NewLine, "  ·  ");
+                Post(() => AddChat("thought", Escape("SSH: " + ssh)));
+            }
+            catch (Exception ex)
+            {
+                Post(() => AddChat("error", "SSH setup failed: " + Escape(ex.Message)));
+            }
+
+            try
+            {
+                if (!Bootstrap.ServerUp(_config.OllamaUrl))
+                {
+                    Post(() => AddChat(
+                        "error",
+                        $"Ollama is offline at {Escape(_config.OllamaUrl)}. Run `codeloop setup` or start it."));
+                    return;
+                }
+                var models = new OllamaClient(_config.Model, _config.OllamaUrl).ListModels();
+                if (models.Count == 0)
+                {
+                    Post(() => AddChat("error", "No Ollama model is installed. Run `codeloop setup`."));
+                    return;
+                }
+
+                var model = _config.Model;
+                if (!models.Contains(model))
+                {
+                    var recommended = HardwareDetector.RecommendModel(HardwareDetector.Detect()).Name;
+                    model = models.Contains(recommended)
+                        ? recommended
+                        : models.FirstOrDefault(name => name.Contains("coder", StringComparison.OrdinalIgnoreCase))
+                          ?? models[0];
+                    var chosen = model;
+                    Post(() =>
+                    {
+                        _config.Model = chosen;
+                        AddChat("review", $"Configured model was missing; using {Escape(chosen)}.");
+                    });
+                }
+                Post(() => AddChat("assistant", $"Model ready: {Escape(model)}"));
+            }
+            catch (Exception ex)
+            {
+                Post(() => AddChat("error", "Model check failed: " + Escape(ex.Message)));
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- agent bridge
+
+    private sealed class GtkAgentUi : IAgentUi
+    {
+        public T Status<T>(string text, Func<T> action)
+        {
+            Post(() => SetStatus(text));
+            try
+            {
+                return action();
+            }
+            finally
+            {
+                Post(() => SetStatus("Working…"));
+            }
+        }
+
+        public void Thought(string text)
+        {
+            var first = text.Replace("\r\n", "\n").Split('\n')[0].Trim();
+            if (first.Length == 0)
+                return;
+            Post(() =>
+            {
+                Persist("thought", first);
+                AddChat("thought", "<i>∴ " + Escape(Trim(first, 220)) + "</i>");
+            });
+        }
+
+        public void Warn(string text)
+        {
+            Post(() =>
+            {
+                Persist("review", "⚠ " + text);
+                AddChat("review", "⚠ " + Escape(text));
+            });
+        }
+
+        public void ToolCall(string name, System.Text.Json.JsonElement args)
+        {
+            var rendered = args.GetRawText().Replace("\n", " ");
+            Post(() =>
+            {
+                Persist("tool", $"{name} {rendered}");
+                RenderTool($"{name} {rendered}");
+            });
+        }
+
+        public void Observation(string text)
+        {
+            Post(() =>
+            {
+                Persist("observation", text);
+                AddObservation(text);
+            });
+        }
+
+        public bool Confirm(string question)
+        {
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Post(() => completion.TrySetResult(ShowConfirm(question)));
+            return completion.Task.Wait(TimeSpan.FromMinutes(5)) && completion.Task.Result;
+        }
+
+        public void ReviewIssues(int round, IReadOnlyList<string> issues)
+        {
+            var summary = $"self-review {round}: {issues.Count} issue(s): {string.Join("; ", issues)}";
+            Post(() =>
+            {
+                Persist("review", summary);
+                AddChat("review", "◇ " + Escape(Trim(summary, 400)));
+            });
+        }
+
+        public void ReviewClean(int round)
+        {
+            Post(() =>
+            {
+                Persist("review", $"self-review {round}: clean");
+                AddChat("review-clean", $"◇ self-review {round}: clean");
+            });
+        }
+
+        public void ReviewCapped(int rounds)
+        {
+            Post(() =>
+            {
+                Persist("review", $"self-review reached {rounds} rounds; final cleanup.");
+                AddChat("review", $"⚠ self-review reached {rounds} rounds; final cleanup.");
+            });
+        }
+    }
+
+    private static void Post(Action action)
+    {
+        var handle = GCHandle.Alloc(action);
+        g_idle_add(Fp(OnIdle), GCHandle.ToIntPtr(handle));
+    }
+
+    private static int InvokeIdle(IntPtr data)
+    {
+        var handle = GCHandle.FromIntPtr(data);
+        try
+        {
+            if (handle.Target is Action action)
+                action();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+        }
+        finally
+        {
+            handle.Free();
+        }
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- painting
+
+    private static IntPtr Label(string markup, string? cssClass, bool selectable = true)
+    {
         var label = gtk_label_new(null);
         gtk_label_set_markup(label, markup);
+        gtk_label_set_xalign(label, 0);
         gtk_label_set_line_wrap(label, 1);
         gtk_label_set_line_wrap_mode(label, 2);
-        gtk_label_set_xalign(label, 0);
-        gtk_label_set_selectable(label, 1);
-        gtk_label_set_max_width_chars(label, 100);
-        gtk_widget_set_halign(label, alignEnd ? 2 : 1);
-        AddClass(label, cssClass);
-        gtk_box_pack_start(_chatBox, label, false, false, 0);
-        gtk_widget_show(label);
-        ChatWidgets.Add(label);
-        ScrollToBottom();
+        if (selectable)
+            gtk_label_set_selectable(label, 1);
+        if (cssClass is not null)
+            AddClass(label, cssClass);
+        return label;
     }
 
-    private static void AddObservation(string text)
+    private static IntPtr Button(string text, WidgetCallback callback)
     {
-        var isError = text.StartsWith("ERROR", StringComparison.Ordinal) ||
-                      text.StartsWith("DENIED", StringComparison.Ordinal) ||
-                      text.StartsWith("BLOCKED", StringComparison.Ordinal);
-        var lines = text.Replace("\r\n", "\n").Split('\n');
-        var preview = string.Join('\n', lines.Take(12).Select(line => Trim(line, 150)));
-        if (lines.Length > 12)
-            preview += $"\n… {lines.Length - 12} more line(s)";
-
-        var expander = gtk_expander_new(isError ? "error details" : $"output · {lines.Length} line(s)");
-        gtk_expander_set_expanded(expander, isError ? 1 : 0);
-        var label = Label(Escape(preview), "observation-text");
-        gtk_container_add(expander, label);
-        AddClass(expander, "expander");
-        gtk_box_pack_start(_chatBox, expander, false, false, 0);
-        gtk_widget_show_all(expander);
-        ChatWidgets.Add(expander);
-        ScrollToBottom();
+        var button = gtk_button_new_with_label(text);
+        g_signal_connect_data(button, "clicked", Fp(callback), IntPtr.Zero, IntPtr.Zero, 0);
+        return button;
     }
 
-    private static void ScrollToBottom()
-    {
-        var adjustment = gtk_scrolled_window_get_vadjustment(_chatScrolled);
-        var upper = gtk_adjustment_get_upper(adjustment);
-        var page = gtk_adjustment_get_page_size(adjustment);
-        gtk_adjustment_set_value(adjustment, Math.Max(0, upper - page));
-    }
+    private static void AddClass(IntPtr widget, string name) =>
+        gtk_style_context_add_class(gtk_widget_get_style_context(widget), name);
 
     private static string MarkdownToPango(string text)
     {
@@ -594,184 +939,57 @@ public static class GtkDesktopHost
     private static string Escape(string value) =>
         value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
-    private static string ShortPath(string path)
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return path.StartsWith(home, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
-    }
-
     private static string Trim(string value, int max) =>
         value.Length <= max ? value : value[..max] + "…";
 
-    // ---------------------------------------------------------------- agent UI bridge
-
-    private sealed class GtkAgentUi : IAgentUi
-    {
-        public T Status<T>(string text, Func<T> action)
-        {
-            Post(() => SetStatus(text));
-            try
-            {
-                return action();
-            }
-            finally
-            {
-                Post(() => SetStatus("Working…"));
-            }
-        }
-
-        public void Thought(string text)
-        {
-            var first = text.Replace("\r\n", "\n").Split('\n')[0].Trim();
-            if (first.Length == 0)
-                return;
-            Post(() => AddChat("thought", "<i>∴ " + Escape(Trim(first, 220)) + "</i>"));
-        }
-
-        public void Warn(string text) => Post(() => AddChat("review", "⚠ " + Escape(text)));
-
-        public void ToolCall(string name, System.Text.Json.JsonElement args)
-        {
-            var rendered = args.GetRawText().Replace("\n", " ");
-            Post(() => AddChat(
-                "tool",
-                $"◆ <b>{Escape(name)}</b>  <span foreground=\"#8b9bb4\">{Escape(Trim(rendered, 160))}</span>"));
-        }
-
-        public void Observation(string text) => Post(() => AddObservation(text));
-
-        public bool Confirm(string question)
-        {
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Post(() => completion.TrySetResult(ShowConfirm(question)));
-            return completion.Task.Wait(TimeSpan.FromMinutes(5)) && completion.Task.Result;
-        }
-
-        public void ReviewIssues(int round, IReadOnlyList<string> issues)
-        {
-            var body = string.Join('\n', issues.Select(issue => "  • " + issue));
-            Post(() => AddChat("review", $"◇ self-review {round}: {issues.Count} issue(s)\n{Escape(body)}"));
-        }
-
-        public void ReviewClean(int round) =>
-            Post(() => AddChat("review", $"◇ self-review {round}: clean"));
-
-        public void ReviewCapped(int rounds) =>
-            Post(() => AddChat("review", $"⚠ self-review reached {rounds} rounds; final cleanup."));
-    }
-
-    private static void Post(Action action)
-    {
-        var handle = GCHandle.Alloc(action);
-        g_idle_add(Fp(OnIdle), GCHandle.ToIntPtr(handle));
-    }
-
-    private static int InvokeIdle(IntPtr data)
-    {
-        var handle = GCHandle.FromIntPtr(data);
-        try
-        {
-            if (handle.Target is Action action)
-                action();
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine(ex);
-        }
-        finally
-        {
-            handle.Free();
-        }
-        return 0;
-    }
-
     private static IntPtr Fp(Delegate callback) => Marshal.GetFunctionPointerForDelegate(callback);
-
-    // ---------------------------------------------------------------- helpers
-
-    private static IntPtr Label(string markup, string? cssClass, bool selectable = true)
-    {
-        var label = gtk_label_new(null);
-        gtk_label_set_markup(label, markup);
-        gtk_label_set_xalign(label, 0);
-        gtk_label_set_line_wrap(label, 1);
-        gtk_label_set_line_wrap_mode(label, 2);
-        if (selectable)
-            gtk_label_set_selectable(label, 1);
-        if (cssClass is not null)
-            AddClass(label, cssClass);
-        return label;
-    }
-
-    private static IntPtr Button(string text, WidgetCallback callback)
-    {
-        var button = gtk_button_new_with_label(text);
-        g_signal_connect_data(button, "clicked", Fp(callback), IntPtr.Zero, IntPtr.Zero, 0);
-        return button;
-    }
-
-    private static void AddClass(IntPtr widget, string name) =>
-        gtk_style_context_add_class(gtk_widget_get_style_context(widget), name);
 
     private static void ApplyCss()
     {
-        var css = """
-window { background-color: #070b12; color: #e8eef8; }
-label { color: #e8eef8; }
-.sidebar { background-color: #0a101b; padding: 18px; border-right: 1px solid rgba(148,163,184,0.14); }
-.brand { color: #e8eef8; margin-bottom: 2px; }
-.sub { color: #8b9bb4; font-size: 11px; }
-.section { color: #5b6b84; font-size: 9px; font-weight: 700; margin-top: 6px; }
-.value { color: #22d3ee; font-family: monospace; font-size: 11px; }
-.header { padding: 12px 22px; border-bottom: 1px solid rgba(148,163,184,0.14); }
-.status { color: #8b9bb4; font-size: 11px; }
-.chat { background-color: #070b12; }
-.user {
-  background-color: rgba(34,211,238,0.10);
-  border: 1px solid rgba(34,211,238,0.22);
-  border-radius: 12px; padding: 8px 12px; color: #dff8ff; margin: 4px 0;
-}
-.assistant {
-  background-color: #0d1420;
-  border: 1px solid rgba(148,163,184,0.14);
-  border-radius: 12px; padding: 10px 14px; margin: 4px 0;
-}
-.tool { color: #22d3ee; font-family: monospace; font-size: 12px; margin-left: 4px; }
-.thought { color: #7d8aa0; font-size: 12px; margin-left: 4px; }
-.observation { color: #8b9bb4; font-family: monospace; font-size: 11px; margin-left: 20px; }
-.review { color: #fbbf24; font-size: 12px; margin-left: 4px; }
-.error { color: #f87171; font-size: 12px; margin-left: 4px; }
-.composer { padding: 10px 18px 16px; }
-.hint { color: #5b6b84; font-size: 10px; padding-bottom: 12px; }
-.role { color: #5b6b84; font-size: 9px; font-weight: 700; margin-top: 6px; }
-.suggestions { padding: 0 18px 8px; }
-.suggestions button { font-size: 11px; padding: 3px 12px; border-radius: 999px; }
-.header button { font-size: 11px; padding: 3px 9px; }
-.expander { margin-left: 22px; }
-.observation-text { color: #8b9bb4; font-family: monospace; font-size: 11px; }
-.send {
-  background-image: linear-gradient(135deg, #22d3ee, #a78bfa);
-  color: #041018; font-weight: 700; border: none; border-radius: 8px;
-  padding: 4px 16px; box-shadow: none;
-}
-.send:hover { background-image: linear-gradient(135deg, #67e8f9, #c4b5fd); }
+        const string css = """
+window { background-color: #000000; color: #f2f2f7; }
+label { color: #f2f2f7; }
+.sidebar { background-color: #141416; padding: 14px; border-right: 1px solid #2c2c2e; }
+.brand { color: #f2f2f7; }
+.sub { color: #8e8e93; font-size: 10px; }
+.chat-list, .chat-list viewport { background-color: #141416; }
+.chat-item { background-image: none; background-color: transparent; border: none; border-radius: 10px; padding: 6px 9px; }
+.chat-item:hover { background-color: #2c2c2e; }
+.chat-item-active { background-color: #0a84ff; }
+.chat-title { font-size: 12px; color: #f2f2f7; }
+.chat-preview { font-size: 10px; color: #8e8e93; }
+.chat-item-active .chat-title { color: #ffffff; }
+.chat-item-active .chat-preview { color: rgba(255,255,255,0.75); }
+.new-chat { background-image: none; background-color: #2c2c2e; color: #f2f2f7; border: none; border-radius: 9px; padding: 6px 9px; }
+.new-chat:hover { background-color: #3a3a3c; }
+.footer-button { background-image: none; background-color: transparent; border: none; color: #8e8e93; padding: 4px 6px; font-size: 10px; }
+.footer-button:hover { color: #f2f2f7; background-color: #2c2c2e; }
+.header { background-color: #1c1c1e; padding: 9px 16px; border-bottom: 1px solid #2c2c2e; }
+.header-title { font-size: 14px; }
+.status { color: #8e8e93; font-size: 10px; }
+.header button { font-size: 10px; padding: 3px 8px; }
+button { background-image: none; background-color: #2c2c2e; color: #f2f2f7; border: 1px solid #3a3a3c; border-radius: 7px; padding: 4px 10px; box-shadow: none; }
+button:hover { background-color: #3a3a3c; }
+.chat-area, .chat-area viewport { background-color: #000000; }
+.user { background-color: #0a84ff; color: #ffffff; border-radius: 16px; padding: 8px 13px; margin: 2px 0; }
+.assistant { background-color: #26262a; color: #f2f2f7; border-radius: 16px; padding: 9px 13px; margin: 2px 0; }
+.tool { color: #64d2ff; font-family: monospace; font-size: 11px; margin-left: 4px; }
+.thought { color: #98989d; font-size: 11px; margin-left: 4px; }
+.review { color: #ffd60a; font-size: 11px; margin-left: 4px; }
+.review-clean { color: #30d158; font-size: 11px; margin-left: 4px; }
+.error { color: #ff453a; font-size: 11px; margin-left: 4px; }
+.expander { margin-left: 20px; color: #98989d; }
+.observation-text { color: #8b9bb4; font-family: monospace; font-size: 10px; }
+.composer { background-color: #1c1c1e; padding: 10px 16px 14px; border-top: 1px solid #2c2c2e; }
+entry { background-color: #2c2c2e; color: #f2f2f7; border: 1px solid #3a3a3c; border-radius: 18px; padding: 6px 12px; }
+entry:focus { border-color: #0a84ff; }
+.send { background-image: none; background-color: #0a84ff; color: #ffffff; border: none; border-radius: 17px; padding: 0; font-weight: 700; }
+.send:hover { background-color: #409cff; }
 .send:disabled { opacity: 0.4; }
-entry {
-  background-color: #111a2b; color: #e8eef8;
-  border: 1px solid rgba(148,163,184,0.22);
-  border-radius: 9px; padding: 7px 10px;
-}
-entry:focus { border-color: rgba(34,211,238,0.45); }
-button {
-  background-image: none;
-  background-color: rgba(148,163,184,0.08);
-  color: #e8eef8;
-  border: 1px solid rgba(148,163,184,0.16);
-  border-radius: 8px; padding: 6px 10px; box-shadow: none;
-}
-button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.35); }
 .dialog-text { font-family: monospace; font-size: 11px; }
+.value { color: #64d2ff; font-family: monospace; font-size: 11px; }
 """;
+
         var provider = gtk_css_provider_new();
         gtk_css_provider_load_from_data(provider, css, -1, IntPtr.Zero);
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), provider, 800);
@@ -804,12 +1022,15 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern void gtk_label_set_xalign(IntPtr label, float align);
     [DllImport(Gtk)] private static extern void gtk_label_set_selectable(IntPtr label, int selectable);
     [DllImport(Gtk)] private static extern void gtk_label_set_max_width_chars(IntPtr label, int chars);
+    [DllImport(Gtk)] private static extern void gtk_label_set_ellipsize(IntPtr label, int mode);
 
+    [DllImport(Gtk)] private static extern IntPtr gtk_button_new();
     [DllImport(Gtk)] private static extern IntPtr gtk_button_new_with_label(string label);
     [DllImport(Gtk)] private static extern IntPtr gtk_entry_new();
     [DllImport(Gtk)] private static extern IntPtr gtk_entry_get_text(IntPtr entry);
     [DllImport(Gtk)] private static extern void gtk_entry_set_text(IntPtr entry, string text);
     [DllImport(Gtk)] private static extern void gtk_entry_set_placeholder_text(IntPtr entry, string text);
+    [DllImport(Gtk)] private static extern void gtk_entry_set_activates_default(IntPtr entry, int activates);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_scrolled_window_new(IntPtr hAdjustment, IntPtr vAdjustment);
     [DllImport(Gtk)] private static extern void gtk_scrolled_window_set_policy(IntPtr scrolled, int hPolicy, int vPolicy);
@@ -830,6 +1051,7 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_add_button(IntPtr dialog, string text, int responseId);
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_get_content_area(IntPtr dialog);
     [DllImport(Gtk)] private static extern int gtk_dialog_run(IntPtr dialog);
+    [DllImport(Gtk)] private static extern void gtk_dialog_set_default_response(IntPtr dialog, int responseId);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_css_provider_new();
     [DllImport(Gtk)] private static extern int gtk_css_provider_load_from_data(IntPtr provider, string data, nint length, IntPtr error);
@@ -851,7 +1073,6 @@ button:hover { background-color: rgba(34,211,238,0.12); border-color: rgba(34,21
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_bottom(IntPtr widget, int margin);
 
     [DllImport(Gdk)] private static extern IntPtr gdk_screen_get_default();
-    [DllImport(Gdk)] private static extern IntPtr gdk_atom_intern(string atomName, int onlyIfExists);
 
     [DllImport(GObject, CharSet = CharSet.Ansi)]
     private static extern ulong g_signal_connect_data(

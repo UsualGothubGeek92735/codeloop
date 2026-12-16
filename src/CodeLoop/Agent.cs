@@ -100,7 +100,7 @@ If there are no real issues, reply exactly:
         _projectInstructions = projectInstructions;
     }
 
-    public string Run(string task)
+    public string Run(string task, IReadOnlyList<ChatMessage>? history = null)
     {
         task = SlashCommands.Expand(task);
         var systemPrompt = SystemPromptTemplate.Replace("{tool_docs}", _tools.Docs());
@@ -113,11 +113,12 @@ If there are no real issues, reply exactly:
                 "\n\nProject instructions (from the working directory; follow them):\n" +
                 instructions;
         }
-        var messages = new List<ChatMessage>
+        var messages = new List<ChatMessage> { new("system", systemPrompt) };
+        if (history is not null)
         {
-            new("system", systemPrompt),
-            new("user", task),
-        };
+            messages.AddRange(history.Where(message => message.Role is "user" or "assistant"));
+        }
+        messages.Add(new ChatMessage("user", task));
         var invalidReplies = 0;
         var toolCalls = 0;
         var evidenceNudges = 0;
