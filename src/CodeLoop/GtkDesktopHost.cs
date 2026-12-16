@@ -19,6 +19,8 @@ public static class GtkDesktopHost
     private delegate void WidgetCallback(IntPtr widget, IntPtr data);
     private delegate int IdleCallback(IntPtr data);
 
+    private static Config _config = new();
+
     private static readonly string[] SuggestionLabels =
     {
         "Debug this project",
@@ -55,7 +57,28 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnSsh = (_, _) => ShowInfo("SSH status", SshSetup.StatusReport());
     private static readonly WidgetCallback OnManage = (_, _) => ShowManage();
     private static readonly WidgetCallback OnVoice = (_, _) => ToggleVoice();
+    private static readonly WidgetCallback OnExport = (_, _) => ExportChat();
     private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
+    private static readonly WidgetCallback OnStop = (_, _) => _runCancellation?.Cancel();
+    private static readonly WidgetCallback OnSearchChanged = (_, _) =>
+    {
+        _chatFilter = Marshal.PtrToStringUTF8(gtk_entry_get_text(_searchEntry)) ?? "";
+        RebuildChatList();
+    };
+    private static readonly WidgetCallback OnModelChanged = (_, _) =>
+    {
+        if (_modelCombo == IntPtr.Zero)
+            return;
+        var text = gtk_combo_box_text_get_active_text(_modelCombo);
+        if (text == IntPtr.Zero)
+            return;
+        var model = Marshal.PtrToStringUTF8(text) ?? "";
+        g_free(text);
+        if (model.Length > 0)
+            _config.Model = model;
+    };
+    private delegate int KeyCallback(IntPtr widget, IntPtr eventKey, IntPtr data);
+    private static readonly KeyCallback OnKeyPress = HandleKeyPress;
     private static readonly IdleCallback OnIdle = InvokeIdle;
 
     private static IntPtr _window;
@@ -66,13 +89,19 @@ public static class GtkDesktopHost
     private static IntPtr _spinner;
     private static IntPtr _statusLabel;
     private static IntPtr _headerTitle;
+    private static IntPtr _modelCombo;
+    private static IntPtr _searchEntry;
+    private static IntPtr _stopButton;
     private static IntPtr _chatList;
+    private static List<string> _models = new();
+    private static List<ChatSession> _visibleChats = new();
+    private static string _chatFilter = "";
+    private static CancellationTokenSource? _runCancellation;
 
     private static readonly List<IntPtr> ChatWidgets = new();
     private static readonly List<IntPtr> ChatListWidgets = new();
     private static List<ChatSession> _chats = new();
     private static ChatSession? _currentChat;
-    private static Config _config = new();
     private static string _workdir = ".";
     private static bool _assumeYes;
     private static bool _busy;
@@ -128,6 +157,7 @@ public static class GtkDesktopHost
         gtk_window_set_icon_name(_window, "codeloop");
         gtk_window_set_position(_window, 1);
         g_signal_connect_data(_window, "destroy", Fp(OnDestroy), IntPtr.Zero, IntPtr.Zero, 0);
+        g_signal_connect_data(_window, "key-press-event", Fp(OnKeyPress), IntPtr.Zero, IntPtr.Zero, 0);
         ApplyCss(_config.LiquidGlass);
 
         var root = gtk_box_new(1, 0);
@@ -143,12 +173,43 @@ public static class GtkDesktopHost
         gtk_box_pack_start(sidebar, brand, false, false, 0);
         gtk_box_pack_start(sidebar, Label("local AI agent", "sub", selectable: false), false, false, 0);
 
+        gtk_box_pack_start(sidebar, Label("MODEL", "section", selectable: false), false, false, 4);
+        _modelCombo = gtk_combo_box_text_new();
+        try
+        {
+            _models = new OllamaClient(_config.Model, _config.OllamaUrl).ListModels().ToList();
+        }
+        catch
+        {
+            _models = new List<string>();
+        }
+        if (_models.Count == 0)
+            _models.Add(_config.Model);
+        foreach (var model in _models)
+            gtk_combo_box_text_append_text(_modelCombo, model);
+        var activeModel = _models.IndexOf(_config.Model);
+        gtk_combo_box_set_active(_modelCombo, activeModel >= 0 ? activeModel : 0);
+        g_signal_connect_data(_modelCombo, "changed", Fp(OnModelChanged), IntPtr.Zero, IntPtr.Zero, 0);
+        gtk_box_pack_start(sidebar, _modelCombo, false, false, 0);
+        gtk_box_pack_start(
+            sidebar,
+            Label($"{Escape(permissions.Profile)}  ·  {Escape(ShortPath(_workdir))}", "sub", selectable: false),
+            false,
+            false,
+            0);
+        gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 6);
+
         var brandRow = gtk_box_new(1, 6);
         gtk_box_pack_start(sidebar, brandRow, false, false, 2);
         gtk_box_pack_start(brandRow, Label("Chats", "section", selectable: false), true, true, 0);
         var compose = Button("＋", OnNewChat);
         AddClass(compose, "compose");
         gtk_box_pack_end(brandRow, compose, false, false, 0);
+
+        _searchEntry = gtk_search_entry_new();
+        gtk_entry_set_placeholder_text(_searchEntry, "Search chats");
+        g_signal_connect_data(_searchEntry, "search-changed", Fp(OnSearchChanged), IntPtr.Zero, IntPtr.Zero, 0);
+        gtk_box_pack_start(sidebar, _searchEntry, false, false, 0);
 
         var listScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(listScrolled, 1, 1);
@@ -160,7 +221,8 @@ public static class GtkDesktopHost
         var footer = gtk_box_new(0, 4);
         AddFooterRow(footer, Button("Permissions", OnPermissions), Button("Audit", OnAudit));
         AddFooterRow(footer, Button("SSH", OnSsh), Button("Manage", OnManage));
-        AddFooterRow(footer, Button("Voice", OnVoice), Button("Quit", OnQuit));
+        AddFooterRow(footer, Button("Voice", OnVoice), Button("Export", OnExport));
+        gtk_box_pack_start(footer, Button("Quit", OnQuit), false, false, 0);
         gtk_box_pack_end(sidebar, footer, false, false, 0);
 
         // Main ----------------------------------------------------------
@@ -202,9 +264,14 @@ public static class GtkDesktopHost
         gtk_box_pack_start(composer, _entry, true, true, 0);
         _sendButton = Button("↑", OnSend);
         gtk_widget_set_size_request(_sendButton, 38, 36);
-        gtk_widget_set_margin_end(_sendButton, 60);
         AddClass(_sendButton, "send");
         gtk_box_pack_start(composer, _sendButton, false, false, 0);
+        _stopButton = Button("■", OnStop);
+        gtk_widget_set_size_request(_stopButton, 38, 36);
+        gtk_widget_set_margin_end(_stopButton, 60);
+        gtk_widget_set_sensitive(_stopButton, 0);
+        AddClass(_stopButton, "stop");
+        gtk_box_pack_start(composer, _stopButton, false, false, 0);
         gtk_box_pack_start(main, composer, false, false, 0);
     }
 
@@ -224,6 +291,11 @@ public static class GtkDesktopHost
     private static void NewChat()
     {
         PruneEmptyChat();
+        if (_searchEntry != IntPtr.Zero)
+        {
+            gtk_entry_set_text(_searchEntry, "");
+            _chatFilter = "";
+        }
         var chat = ChatStore.Create();
         ChatStore.Save(chat);
         _chats.Insert(0, chat);
@@ -236,9 +308,9 @@ public static class GtkDesktopHost
 
     private static void SelectChat(int index)
     {
-        if (index < 0 || index >= _chats.Count)
+        if (index < 0 || index >= _visibleChats.Count)
             return;
-        var target = _chats[index];
+        var target = _visibleChats[index];
         if (ReferenceEquals(target, _currentChat))
             return;
         PruneEmptyChat();
@@ -266,9 +338,10 @@ public static class GtkDesktopHost
         _chats = _chats
             .OrderByDescending(chat => chat.UpdatedAt, StringComparer.Ordinal)
             .ToList();
-        for (var index = 0; index < _chats.Count; index++)
+        _visibleChats = ChatStore.Filter(_chats, _chatFilter).ToList();
+        for (var index = 0; index < _visibleChats.Count; index++)
         {
-            var chat = _chats[index];
+            var chat = _visibleChats[index];
             var item = gtk_button_new();
             AddClass(item, "chat-item");
             if (ReferenceEquals(chat, _currentChat))
@@ -474,6 +547,9 @@ public static class GtkDesktopHost
         Persist("user", text);
         AddChat("user", Escape(text), alignEnd: true);
         RebuildChatList();
+
+        var cancellation = new CancellationTokenSource();
+        _runCancellation = cancellation;
         SetBusy(true);
 
         var session = new DesktopSession(_config, _workdir, _assumeYes);
@@ -483,13 +559,20 @@ public static class GtkDesktopHost
             try
             {
                 var agent = session.CreateAgent(ui);
-                var answer = agent.Run(text, history);
+                var answer = agent.Run(text, history, cancellation.Token);
                 Post(() =>
                 {
                     Persist("assistant", answer);
                     AddChat("assistant", MarkdownToPango(answer));
                     RebuildChatList();
-                    SetBusy(false);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                Post(() =>
+                {
+                    Persist("review", "Stopped by the user.");
+                    AddChat("review", "■ Stopped by the user.");
                 });
             }
             catch (Exception ex)
@@ -498,6 +581,15 @@ public static class GtkDesktopHost
                 {
                     Persist("error", ex.Message);
                     AddChat("error", "✖ " + Escape(ex.Message));
+                });
+            }
+            finally
+            {
+                Post(() =>
+                {
+                    if (ReferenceEquals(_runCancellation, cancellation))
+                        _runCancellation = null;
+                    cancellation.Dispose();
                     SetBusy(false);
                 });
             }
@@ -509,6 +601,7 @@ public static class GtkDesktopHost
         _busy = busy;
         gtk_widget_set_sensitive(_entry, busy ? 0 : 1);
         gtk_widget_set_sensitive(_sendButton, busy ? 0 : 1);
+        gtk_widget_set_sensitive(_stopButton, busy ? 1 : 0);
         if (busy)
         {
             gtk_widget_show(_spinner);
@@ -693,6 +786,51 @@ public static class GtkDesktopHost
         });
     }
 
+    private static void ExportChat()
+    {
+        if (_currentChat is null)
+            return;
+        var directory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+            directory = ConfigStore.ConfigDir;
+        Directory.CreateDirectory(directory);
+        var safe = new string(_currentChat.Title
+            .Select(character => char.IsLetterOrDigit(character) || character is ' ' or '-' or '_' ? character : '_')
+            .ToArray())
+            .Trim();
+        if (safe.Length == 0)
+            safe = "chat";
+        var path = Path.Combine(directory, $"CodeLoop-{safe}-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+        File.WriteAllText(path, ChatStore.ToMarkdown(_currentChat));
+        ShowInfo("Chat exported", path);
+    }
+
+    private static int HandleKeyPress(IntPtr widget, IntPtr eventKey, IntPtr data)
+    {
+        var key = Marshal.PtrToStructure<GdkEventKey>(eventKey);
+        if (key.Keyval == 0xFF1B)
+        {
+            gtk_entry_set_text(_searchEntry, "");
+            return 1;
+        }
+        if ((key.State & 4) == 0)
+            return 0;
+        switch (key.Keyval)
+        {
+            case 0x6E: // Ctrl+N
+                NewChat();
+                return 1;
+            case 0x66: // Ctrl+F
+                gtk_widget_grab_focus(_searchEntry);
+                return 1;
+            case 0x71: // Ctrl+Q
+                gtk_widget_destroy(_window);
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
     private static void ToggleVoice()
     {
         if (_voiceCancellation is not null)
@@ -798,6 +936,15 @@ public static class GtkDesktopHost
                     Post(() =>
                     {
                         _config.Model = chosen;
+                        if (_modelCombo != IntPtr.Zero)
+                        {
+                            if (!_models.Contains(chosen))
+                            {
+                                _models.Add(chosen);
+                                gtk_combo_box_text_append_text(_modelCombo, chosen);
+                            }
+                            gtk_combo_box_set_active(_modelCombo, _models.IndexOf(chosen));
+                        }
                         AddChat("review", $"Configured model was missing; using {Escape(chosen)}.");
                     });
                 }
@@ -1002,6 +1149,14 @@ public static class GtkDesktopHost
     private static string Trim(string value, int max) =>
         value.Length <= max ? value : value[..max] + "…";
 
+    private static string ShortPath(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return path.StartsWith(home, StringComparison.Ordinal)
+            ? "~" + path[home.Length..]
+            : path;
+    }
+
     private static IntPtr Fp(Delegate callback) => Marshal.GetFunctionPointerForDelegate(callback);
 
     private static void ApplyCss(bool glass)
@@ -1199,6 +1354,22 @@ entry { background-color: #2c2c2e; border: 1px solid #3a3a3c; box-shadow: none; 
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), provider, 800);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GdkEventKey
+    {
+        public int Type;
+        public IntPtr Window;
+        public byte SendEvent;
+        public uint Time;
+        public uint State;
+        public uint Keyval;
+        public int Length;
+        public IntPtr String;
+        public ushort HardwareKeycode;
+        public byte Group;
+        public byte IsModifier;
+    }
+
     // ---------------------------------------------------------------- P/Invoke
 
     [DllImport(Gtk)] private static extern int gtk_init_check(IntPtr argc, IntPtr argv);
@@ -1249,6 +1420,13 @@ entry { background-color: #2c2c2e; border: 1px solid #3a3a3c; box-shadow: none; 
     [DllImport(Gtk)] private static extern void gtk_expander_set_expanded(IntPtr expander, int expanded);
     [DllImport(Gtk)] private static extern IntPtr gtk_clipboard_get(IntPtr atom);
     [DllImport(Gtk)] private static extern void gtk_clipboard_set_text(IntPtr clipboard, string text, int length);
+
+    [DllImport(Gtk)] private static extern IntPtr gtk_search_entry_new();
+    [DllImport(Gtk)] private static extern IntPtr gtk_combo_box_text_new();
+    [DllImport(Gtk)] private static extern void gtk_combo_box_text_append_text(IntPtr combo, string text);
+    [DllImport(Gtk)] private static extern IntPtr gtk_combo_box_text_get_active_text(IntPtr combo);
+    [DllImport(Gtk)] private static extern void gtk_combo_box_set_active(IntPtr combo, int index);
+    [DllImport(Glib)] private static extern void g_free(IntPtr memory);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_new();
     [DllImport(Gtk)] private static extern IntPtr gtk_dialog_add_button(IntPtr dialog, string text, int responseId);

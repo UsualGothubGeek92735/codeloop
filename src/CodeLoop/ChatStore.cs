@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace CodeLoop;
@@ -84,5 +85,55 @@ public static class ChatStore
         {
             // Ignore.
         }
+    }
+
+    public static IReadOnlyList<ChatSession> Filter(IEnumerable<ChatSession> chats, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return chats.ToList();
+        var needle = query.Trim();
+        return chats
+            .Where(chat =>
+                chat.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                chat.Messages.Any(message =>
+                    message.Text.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
+    public static string ToMarkdown(ChatSession chat)
+    {
+        var text = new StringBuilder();
+        text.AppendLine($"# {chat.Title}");
+        text.AppendLine();
+        text.AppendLine($"Updated {chat.UpdatedAt}");
+        text.AppendLine();
+        foreach (var message in chat.Messages)
+        {
+            var heading = message.Role switch
+            {
+                "user" => "You",
+                "assistant" => "CodeLoop",
+                "tool" => "Tool",
+                "observation" => "Output",
+                "thought" => "Thought",
+                "review" => "Review",
+                "error" => "Error",
+                _ => message.Role,
+            };
+            text.AppendLine($"## {heading}");
+            text.AppendLine();
+            if (message.Role == "assistant")
+            {
+                text.AppendLine(message.Text);
+            }
+            else
+            {
+                text.AppendLine("```text");
+                text.AppendLine(message.Text);
+                text.AppendLine("```");
+            }
+            text.AppendLine();
+        }
+        return text.ToString();
     }
 }

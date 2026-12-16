@@ -100,7 +100,7 @@ If there are no real issues, reply exactly:
         _projectInstructions = projectInstructions;
     }
 
-    public string Run(string task, IReadOnlyList<ChatMessage>? history = null)
+    public string Run(string task, IReadOnlyList<ChatMessage>? history = null, CancellationToken cancellation = default)
     {
         task = SlashCommands.Expand(task);
         var systemPrompt = SystemPromptTemplate.Replace("{tool_docs}", _tools.Docs());
@@ -145,7 +145,8 @@ If there are no real issues, reply exactly:
 
         for (var step = 1; step <= _maxSteps; step++)
         {
-            var raw = _ui.Status($"Thinking (step {step}/{_maxSteps})...", () => _llm.Chat(messages));
+            cancellation.ThrowIfCancellationRequested();
+            var raw = _ui.Status($"Thinking (step {step}/{_maxSteps})...", () => _llm.Chat(messages, cancellation));
             messages.Add(new ChatMessage("assistant", raw));
 
             var action = Protocol.ParseAction(raw);
@@ -177,7 +178,7 @@ If there are no real issues, reply exactly:
                         "Actually do the work with the appropriate tool(s), verify the result, and then give the final answer."));
                     continue;
                 }
-                return Review(task, messages, action.Final, successfulTools);
+                return Review(task, messages, action.Final, successfulTools, cancellation);
             }
 
             if (action.Tool is null)
@@ -291,7 +292,8 @@ If there are no real issues, reply exactly:
         string task,
         List<ChatMessage> messages,
         string draft,
-        HashSet<string> successfulTools)
+        HashSet<string> successfulTools,
+        CancellationToken cancellation)
     {
         var reported = new List<string>();
         var clean = false;
@@ -306,7 +308,7 @@ If there are no real issues, reply exactly:
                   Environment.NewLine;
             var prompt = ReviewPromptTemplate.Replace("{task}", task).Replace("{draft}", draft) + previous;
             var reviewMessages = new List<ChatMessage>(messages) { new("user", prompt) };
-            var raw = _ui.Status($"Self-review pass {round}...", () => _llm.Chat(reviewMessages));
+            var raw = _ui.Status($"Self-review pass {round}...", () => _llm.Chat(reviewMessages, cancellation));
 
             var data = Protocol.ExtractJson(raw);
             if (data is not { ValueKind: JsonValueKind.Object })
@@ -368,7 +370,7 @@ If there are no real issues, reply exactly:
                 new("assistant", raw),
                 new("user", fixPrompt),
             };
-            draft = NormalizeDraft(_ui.Status("Fixing self-review findings...", () => _llm.Chat(fixMessages)));
+            draft = NormalizeDraft(_ui.Status("Fixing self-review findings...", () => _llm.Chat(fixMessages, cancellation)));
         }
 
         _ui.ReviewCapped(_maxReviewRounds);
@@ -379,7 +381,7 @@ If there are no real issues, reply exactly:
                 "Reply with the corrected final answer only:\n" +
                 string.Join("\n", reported.Select(issue => "- " + issue));
             draft = NormalizeDraft(_ui.Status("Final review cleanup...", () =>
-                _llm.Chat(new List<ChatMessage>(messages) { new("user", cleanup) })));
+                _llm.Chat(new List<ChatMessage>(messages) { new("user", cleanup) }, cancellation)));
         }
 
         if (!clean)

@@ -8,7 +8,7 @@ public sealed record ChatMessage(string Role, string Content);
 
 public interface ILlm
 {
-    string Chat(IReadOnlyList<ChatMessage> messages);
+    string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default);
 }
 
 public sealed class LlmException : Exception
@@ -38,7 +38,7 @@ public sealed class OllamaClient : ILlm
         NumCtx = numCtx;
     }
 
-    public string Chat(IReadOnlyList<ChatMessage> messages)
+    public string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default)
     {
         var options = new Dictionary<string, object> { ["temperature"] = Temperature };
         if (NumCtx is > 0)
@@ -56,7 +56,7 @@ public sealed class OllamaClient : ILlm
         HttpResponseMessage response;
         try
         {
-            response = Http.PostAsync($"{BaseUrl}/api/chat", content).GetAwaiter().GetResult();
+            response = Http.PostAsync($"{BaseUrl}/api/chat", content, cancellation).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -67,7 +67,7 @@ public sealed class OllamaClient : ILlm
 
         using (response)
         {
-            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var body = response.Content.ReadAsStringAsync(cancellation).GetAwaiter().GetResult();
             if (response.StatusCode == HttpStatusCode.NotFound)
                 throw new LlmException($"Model '{Model}' was not found. Pull it with: ollama pull {Model}");
             if (!response.IsSuccessStatusCode)

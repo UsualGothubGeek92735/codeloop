@@ -319,6 +319,52 @@ var tests = new List<(string Name, Action Body)>
                 Directory.Delete(directory, recursive: true);
         }
     }),
+    ("agent honors cancellation", () =>
+    {
+        var llm = new FakeLlm(new[] { """{"final":"never"}""" });
+        var agent = new Agent(llm, new ToolRegistry(), new FakeUi());
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            agent.Run("task", cancellation: cancellation.Token);
+            Assert(false, "cancellation should throw");
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected.
+        }
+    }),
+    ("chat search filters titles and messages", () =>
+    {
+        var first = new ChatSession
+        {
+            Id = "a",
+            Title = "Build the app",
+            Messages = { new ChatMessageRecord { Role = "user", Text = "compile it" } },
+        };
+        var second = new ChatSession
+        {
+            Id = "b",
+            Title = "Other",
+            Messages = { new ChatMessageRecord { Role = "assistant", Text = "hello world" } },
+        };
+        var chats = new[] { first, second };
+        Assert(ChatStore.Filter(chats, "build").Count == 1, "title match");
+        Assert(ChatStore.Filter(chats, "world").Single().Id == "b", "message match");
+        Assert(ChatStore.Filter(chats, "").Count == 2, "empty returns all");
+    }),
+    ("chat export to markdown", () =>
+    {
+        var chat = new ChatSession { Title = "Demo", UpdatedAt = "now" };
+        chat.Messages.Add(new ChatMessageRecord { Role = "user", Text = "hi" });
+        chat.Messages.Add(new ChatMessageRecord { Role = "assistant", Text = "hello" });
+        var markdown = ChatStore.ToMarkdown(chat);
+        Assert(markdown.Contains("# Demo"), "title");
+        Assert(markdown.Contains("## You"), "user heading");
+        Assert(markdown.Contains("## CodeLoop"), "assistant heading");
+        Assert(markdown.Contains("hello"), "content");
+    }),
     ("installation repair, idempotency and delete", () =>
     {
         var root = Path.Combine(Path.GetTempPath(), "codeloop-install-" + Guid.NewGuid().ToString("N"));
@@ -412,8 +458,9 @@ sealed class FakeLlm : ILlm
 
     public List<IReadOnlyList<ChatMessage>> Calls { get; } = new();
 
-    public string Chat(IReadOnlyList<ChatMessage> messages)
+    public string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
         Calls.Add(messages);
         return _replies.Dequeue();
     }

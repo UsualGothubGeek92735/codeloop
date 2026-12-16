@@ -192,6 +192,8 @@ It gives you:
 - the full agent chat with tool calls, observations and self-review rounds,
 - approval prompts before dangerous actions,
 - permission and audit-log views (`/permissions`, `/audit`),
+- a live model switcher, chat search, a stop button and Markdown export,
+- keyboard shortcuts: `Ctrl+N` new chat, `Ctrl+F` search, `Ctrl+Q` quit,
 - app management (`/manage`) for update, repair and delete,
 - a quit button or `/exit` that stops the app, plus `--desktop-port` / `--no-browser` for the
   local-server mode.
