@@ -1120,6 +1120,61 @@ entry {
   background-color: rgba(58,58,62,0.65);
   border: 1px solid rgba(255,255,255,0.12);
 }
+
+/* Liquid-glass refinement: one coherent hue, glass on the chrome, readable transcript. */
+window {
+  background-image: linear-gradient(160deg, #0a1018, #0f1826 55%, #0a1018);
+}
+.sidebar {
+  background-color: rgba(20,26,36,0.66);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.0));
+  border-right: 1px solid rgba(255,255,255,0.10);
+  box-shadow: 8px 0 30px rgba(0,0,0,0.35);
+}
+.header {
+  background-color: rgba(20,26,36,0.66);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.0));
+  border-bottom: 1px solid rgba(255,255,255,0.10);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.30);
+}
+.composer {
+  background-color: rgba(20,26,36,0.68);
+  background-image: linear-gradient(0deg, rgba(255,255,255,0.04), rgba(255,255,255,0.0));
+  border-top: 1px solid rgba(255,255,255,0.10);
+}
+.chat-area, .chat-area viewport {
+  background-color: #0b0d11;
+}
+.assistant {
+  background-color: rgba(38,38,42,0.90);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.0));
+  border: 1px solid rgba(255,255,255,0.08);
+  box-shadow: 0 8px 22px rgba(0,0,0,0.30);
+}
+.user {
+  background-color: rgba(10,132,255,0.92);
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.0));
+  border: 1px solid rgba(255,255,255,0.20);
+  box-shadow: 0 6px 18px rgba(10,132,255,0.20);
+}
+.chat-item {
+  background-color: transparent;
+}
+.chat-item-active {
+  background-image: linear-gradient(180deg, rgba(64,156,255,0.95), rgba(10,132,255,0.85));
+  border: 1px solid rgba(255,255,255,0.12);
+}
+entry {
+  background-color: rgba(44,44,46,0.85);
+  border: 1px solid rgba(255,255,255,0.12);
+}
+.suggestion {
+  background-color: rgba(28,28,30,0.85);
+  border: 1px solid rgba(255,255,255,0.10);
+}
+.footer-button {
+  color: rgba(255,255,255,0.55);
+}
 """;
 
         var provider = gtk_css_provider_new();

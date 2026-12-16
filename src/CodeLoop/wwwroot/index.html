@@ -336,6 +336,18 @@
   }
   .empty { color: var(--faint); font-size: 12.5px; text-align: center; padding: 18px; }
   .bye { height: 100vh; display: grid; place-items: center; color: var(--muted); font-size: 15px; }
+
+  /* True glass where the renderer supports backdrop blur (web UI / VS Code webview). */
+  .sidebar, .topbar, .composer, .side-card, .activity, .composer-shell, .msg.assistant .bubble {
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+  .topbar { background: rgba(7, 11, 18, .55); }
+  .modal {
+    background: rgba(17, 26, 43, .88);
+    -webkit-backdrop-filter: blur(26px) saturate(150%);
+    backdrop-filter: blur(26px) saturate(150%);
+  }
   @keyframes rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
   @media (max-width: 900px) {
