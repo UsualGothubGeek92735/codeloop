@@ -100,8 +100,10 @@ public static class ChatStore
             .ToList();
     }
 
-    public static string ToMarkdown(ChatSession chat)
-    {
+    public static int EstimateTokens(IEnumerable<ChatMessageRecord> messages) =>
+        (int)Math.Ceiling(messages.Sum(message => message.Text.Length) / 4.0);
+
+    public static string ToMarkdown(ChatSession chat)    {
         var text = new StringBuilder();
         text.AppendLine($"# {chat.Title}");
         text.AppendLine();

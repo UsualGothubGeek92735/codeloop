@@ -335,6 +335,21 @@ var tests = new List<(string Name, Action Body)>
             // Expected.
         }
     }),
+    ("agent streams model chunks", () =>
+    {
+        var llm = new FakeLlm(new[] { """{"final":"streamed"}""", """{"issues":[]}""" });
+        var ui = new FakeUi();
+        var agent = new Agent(llm, new ToolRegistry(), ui);
+        var result = agent.Run("task");
+        Assert(result == "streamed", "final answer");
+        Assert(ui.Streamed.Count > 0 && ui.Streamed[0].Contains("streamed"), "chunks forwarded");
+    }),
+    ("protocol extracts a partial final", () =>
+    {
+        Assert(Protocol.PartialFinal("""{"thought":"x","final":"hel""") == "hel", "partial text");
+        Assert(Protocol.PartialFinal("""{"final":"line\nnext"}""") == "line\nnext", "escapes decoded");
+        Assert(Protocol.PartialFinal("""{"tool":"run_shell"}""") is null, "no final yet");
+    }),
     ("chat search filters titles and messages", () =>
     {
         var first = new ChatSession
@@ -364,6 +379,22 @@ var tests = new List<(string Name, Action Body)>
         Assert(markdown.Contains("## You"), "user heading");
         Assert(markdown.Contains("## CodeLoop"), "assistant heading");
         Assert(markdown.Contains("hello"), "content");
+    }),
+    ("context token estimate", () =>
+    {
+        var messages = new[]
+        {
+            new ChatMessageRecord { Role = "user", Text = new string('a', 40) },
+            new ChatMessageRecord { Role = "assistant", Text = new string('b', 40) },
+        };
+        Assert(ChatStore.EstimateTokens(messages) == 20, "80 chars is about 20 tokens");
+    }),
+    ("code highlighting marks strings and comments", () =>
+    {
+        var code = GtkDesktopHost.HighlightCode("var x = \"hi\"; // note", "csharp");
+        Assert(code.Contains("#86efac"), "string colour");
+        Assert(code.Contains("#6b7280"), "comment colour");
+        Assert(GtkDesktopHost.HighlightCode("x < y", "csharp").Contains("&lt;"), "escaped");
     }),
     ("installation repair, idempotency and delete", () =>
     {
@@ -458,19 +489,27 @@ sealed class FakeLlm : ILlm
 
     public List<IReadOnlyList<ChatMessage>> Calls { get; } = new();
 
-    public string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default)
+    public string Chat(
+        IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellation = default,
+        Action<string>? onChunk = null)
     {
         cancellation.ThrowIfCancellationRequested();
         Calls.Add(messages);
-        return _replies.Dequeue();
+        var reply = _replies.Dequeue();
+        onChunk?.Invoke(reply);
+        return reply;
     }
 }
 
 sealed class FakeUi : IAgentUi
 {
     public List<IReadOnlyList<string>> Issues { get; } = new();
+    public List<string> Streamed { get; } = new();
 
     public T Status<T>(string text, Func<T> action) => action();
+
+    public void Stream(string chunk) => Streamed.Add(chunk);
 
     public void Warn(string text) { }
 

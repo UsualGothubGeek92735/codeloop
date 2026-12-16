@@ -106,6 +106,12 @@ public static class GtkDesktopHost
     private static bool _assumeYes;
     private static bool _busy;
     private static CancellationTokenSource? _voiceCancellation;
+    private static IntPtr _liveLabel;
+    private static IntPtr _contextLabel;
+    private static readonly StringBuilder LiveBuffer = new();
+    private static readonly object LiveLock = new();
+    private static DateTime _lastLivePost = DateTime.MinValue;
+    private static int _liveGeneration;
 
     public static bool TryRun(Config config, string workdir, bool assumeYes)
     {
@@ -237,6 +243,8 @@ public static class GtkDesktopHost
 
         var headerRight = gtk_box_new(1, 8);
         gtk_box_pack_end(header, headerRight, false, false, 0);
+        _contextLabel = Label("", "context", selectable: false);
+        gtk_box_pack_start(headerRight, _contextLabel, false, false, 0);
         _spinner = gtk_spinner_new();
         gtk_widget_hide(_spinner);
         gtk_box_pack_start(headerRight, _spinner, false, false, 0);
@@ -393,6 +401,13 @@ public static class GtkDesktopHost
         foreach (var widget in ChatWidgets)
             gtk_widget_destroy(widget);
         ChatWidgets.Clear();
+        _liveLabel = IntPtr.Zero;
+        lock (LiveLock)
+        {
+            LiveBuffer.Clear();
+            _liveGeneration++;
+        }
+        UpdateContextLabel();
 
         if (chat.Messages.Count == 0)
         {
@@ -518,6 +533,7 @@ public static class GtkDesktopHost
         if (_currentChat.Title == "New chat" && role == "user")
             _currentChat.Title = Trim(text.Replace("\n", " "), 36);
         ChatStore.Save(_currentChat);
+        UpdateContextLabel();
     }
 
     private static IReadOnlyList<ChatMessage>? BuildHistory()
@@ -609,9 +625,11 @@ public static class GtkDesktopHost
         }
         else
         {
+            ClearLive();
             gtk_spinner_stop(_spinner);
             gtk_widget_hide(_spinner);
             gtk_label_set_markup(_statusLabel, "Ready");
+            UpdateContextLabel();
             gtk_widget_grab_focus(_entry);
         }
     }
@@ -963,6 +981,7 @@ public static class GtkDesktopHost
     {
         public T Status<T>(string text, Func<T> action)
         {
+            Post(ClearLive);
             Post(() => SetStatus(text));
             try
             {
@@ -974,6 +993,27 @@ public static class GtkDesktopHost
             }
         }
 
+        public void Stream(string chunk)
+        {
+            lock (LiveLock)
+                LiveBuffer.Append(chunk);
+            var now = DateTime.UtcNow;
+            if ((now - _lastLivePost).TotalMilliseconds < 150)
+                return;
+            _lastLivePost = now;
+
+            string snapshot;
+            int generation;
+            lock (LiveLock)
+            {
+                snapshot = LiveBuffer.ToString();
+                generation = _liveGeneration;
+            }
+            var partial = Protocol.PartialFinal(snapshot);
+            if (partial is not null)
+                Post(() => UpdateLive(partial, generation));
+        }
+
         public void Thought(string text)
         {
             var first = text.Replace("\r\n", "\n").Split('\n')[0].Trim();
@@ -981,6 +1021,7 @@ public static class GtkDesktopHost
                 return;
             Post(() =>
             {
+                ClearLive();
                 Persist("thought", first);
                 AddChat("thought", "<i>∴ " + Escape(Trim(first, 220)) + "</i>");
             });
@@ -990,6 +1031,7 @@ public static class GtkDesktopHost
         {
             Post(() =>
             {
+                ClearLive();
                 Persist("review", "⚠ " + text);
                 AddChat("review", "⚠ " + Escape(text));
             });
@@ -1000,6 +1042,7 @@ public static class GtkDesktopHost
             var rendered = args.GetRawText().Replace("\n", " ");
             Post(() =>
             {
+                ClearLive();
                 Persist("tool", $"{name} {rendered}");
                 RenderTool($"{name} {rendered}");
             });
@@ -1009,6 +1052,7 @@ public static class GtkDesktopHost
         {
             Post(() =>
             {
+                ClearLive();
                 Persist("observation", text);
                 AddObservation(text);
             });
@@ -1026,6 +1070,7 @@ public static class GtkDesktopHost
             var summary = $"self-review {round}: {issues.Count} issue(s): {string.Join("; ", issues)}";
             Post(() =>
             {
+                ClearLive();
                 Persist("review", summary);
                 AddChat("review", "◇ " + Escape(Trim(summary, 400)));
             });
@@ -1035,6 +1080,7 @@ public static class GtkDesktopHost
         {
             Post(() =>
             {
+                ClearLive();
                 Persist("review", $"self-review {round}: clean");
                 AddChat("review-clean", $"◇ self-review {round}: clean");
             });
@@ -1044,10 +1090,57 @@ public static class GtkDesktopHost
         {
             Post(() =>
             {
+                ClearLive();
                 Persist("review", $"self-review reached {rounds} rounds; final cleanup.");
                 AddChat("review", $"⚠ self-review reached {rounds} rounds; final cleanup.");
             });
         }
+    }
+
+    private static void ClearLive()
+    {
+        lock (LiveLock)
+        {
+            LiveBuffer.Clear();
+            _liveGeneration++;
+        }
+        if (_liveLabel == IntPtr.Zero)
+            return;
+        gtk_widget_destroy(_liveLabel);
+        ChatWidgets.Remove(_liveLabel);
+        _liveLabel = IntPtr.Zero;
+    }
+
+    private static void UpdateLive(string text, int generation)
+    {
+        lock (LiveLock)
+        {
+            if (generation != _liveGeneration)
+                return;
+        }
+        if (_liveLabel == IntPtr.Zero)
+        {
+            _liveLabel = gtk_label_new(null);
+            gtk_label_set_line_wrap(_liveLabel, 1);
+            gtk_label_set_line_wrap_mode(_liveLabel, 2);
+            gtk_label_set_xalign(_liveLabel, 0);
+            gtk_label_set_selectable(_liveLabel, 1);
+            gtk_label_set_max_width_chars(_liveLabel, 78);
+            gtk_widget_set_halign(_liveLabel, 1);
+            AddClass(_liveLabel, "assistant");
+            gtk_box_pack_start(_chatBox, _liveLabel, false, true, 0);
+            gtk_widget_show(_liveLabel);
+            ChatWidgets.Add(_liveLabel);
+        }
+        gtk_label_set_markup(_liveLabel, MarkdownToPango(text) + " <span foreground=\"#5b6b84\">▍</span>");
+        ScrollToBottom();
+    }
+
+    private static void UpdateContextLabel()
+    {
+        if (_contextLabel == IntPtr.Zero || _currentChat is null)
+            return;
+        gtk_label_set_markup(_contextLabel, $"~{ChatStore.EstimateTokens(_currentChat.Messages)} tok");
     }
 
     private static void Post(Action action)
@@ -1105,20 +1198,28 @@ public static class GtkDesktopHost
     {
         var builder = new StringBuilder();
         var inCode = false;
+        var language = "";
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
             if (raw.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
                 inCode = !inCode;
-                builder.Append(inCode
-                    ? "<span font_family=\"monospace\" foreground=\"#9fb0c8\">"
-                    : "</span>");
+                if (inCode)
+                {
+                    language = raw.Trim().Trim('`').Trim();
+                    builder.Append("<span font_family=\"monospace\" foreground=\"#9fb0c8\">");
+                }
+                else
+                {
+                    language = "";
+                    builder.Append("</span>");
+                }
                 builder.Append('\n');
                 continue;
             }
             if (inCode)
             {
-                builder.Append(Escape(raw)).Append('\n');
+                builder.Append(HighlightCode(raw, language)).Append('\n');
                 continue;
             }
 
@@ -1141,6 +1242,55 @@ public static class GtkDesktopHost
         if (inCode)
             builder.Append("</span>");
         return builder.ToString().TrimEnd();
+    }
+
+    /// <summary>Lightweight code colouring: strings green, comments grey.</summary>
+    public static string HighlightCode(string line, string language)
+    {
+        var lang = language.ToLowerInvariant();
+        var builder = new StringBuilder();
+        var index = 0;
+        while (index < line.Length)
+        {
+            if ((line[index] == '/' && index + 1 < line.Length && line[index + 1] == '/') ||
+                (line[index] == '#' && lang is "python" or "py" or "bash" or "sh" or "shell" or "yaml" or "yml" or "toml"))
+            {
+                builder.Append("<span foreground=\"#6b7280\">")
+                    .Append(Escape(line[index..]))
+                    .Append("</span>");
+                break;
+            }
+
+            if (line[index] is '"' or '\'')
+            {
+                var quote = line[index];
+                var end = index + 1;
+                while (end < line.Length)
+                {
+                    if (line[end] == '\\')
+                    {
+                        end += 2;
+                        continue;
+                    }
+                    if (line[end] == quote)
+                    {
+                        end++;
+                        break;
+                    }
+                    end++;
+                }
+                end = Math.Min(end, line.Length);
+                builder.Append("<span foreground=\"#86efac\">")
+                    .Append(Escape(line[index..end]))
+                    .Append("</span>");
+                index = end;
+                continue;
+            }
+
+            builder.Append(Escape(line[index].ToString()));
+            index++;
+        }
+        return builder.ToString();
     }
 
     private static string Escape(string value) =>
@@ -1330,6 +1480,7 @@ entry {
 .footer-button {
   color: rgba(255,255,255,0.55);
 }
+.context { color: #5b6b84; font-size: 10px; }
 """;
 
         var css = glass

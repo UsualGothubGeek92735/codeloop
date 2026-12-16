@@ -146,7 +146,8 @@ If there are no real issues, reply exactly:
         for (var step = 1; step <= _maxSteps; step++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var raw = _ui.Status($"Thinking (step {step}/{_maxSteps})...", () => _llm.Chat(messages, cancellation));
+            var raw = _ui.Status($"Thinking (step {step}/{_maxSteps})...", () =>
+                _llm.Chat(messages, cancellation, chunk => _ui.Stream(chunk)));
             messages.Add(new ChatMessage("assistant", raw));
 
             var action = Protocol.ParseAction(raw);
@@ -308,7 +309,8 @@ If there are no real issues, reply exactly:
                   Environment.NewLine;
             var prompt = ReviewPromptTemplate.Replace("{task}", task).Replace("{draft}", draft) + previous;
             var reviewMessages = new List<ChatMessage>(messages) { new("user", prompt) };
-            var raw = _ui.Status($"Self-review pass {round}...", () => _llm.Chat(reviewMessages, cancellation));
+            var raw = _ui.Status($"Self-review pass {round}...", () =>
+                _llm.Chat(reviewMessages, cancellation, chunk => _ui.Stream(chunk)));
 
             var data = Protocol.ExtractJson(raw);
             if (data is not { ValueKind: JsonValueKind.Object })
@@ -370,7 +372,8 @@ If there are no real issues, reply exactly:
                 new("assistant", raw),
                 new("user", fixPrompt),
             };
-            draft = NormalizeDraft(_ui.Status("Fixing self-review findings...", () => _llm.Chat(fixMessages, cancellation)));
+            draft = NormalizeDraft(_ui.Status("Fixing self-review findings...", () =>
+                _llm.Chat(fixMessages, cancellation, chunk => _ui.Stream(chunk))));
         }
 
         _ui.ReviewCapped(_maxReviewRounds);
@@ -381,7 +384,7 @@ If there are no real issues, reply exactly:
                 "Reply with the corrected final answer only:\n" +
                 string.Join("\n", reported.Select(issue => "- " + issue));
             draft = NormalizeDraft(_ui.Status("Final review cleanup...", () =>
-                _llm.Chat(new List<ChatMessage>(messages) { new("user", cleanup) }, cancellation)));
+                _llm.Chat(new List<ChatMessage>(messages) { new("user", cleanup) }, cancellation, chunk => _ui.Stream(chunk))));
         }
 
         if (!clean)

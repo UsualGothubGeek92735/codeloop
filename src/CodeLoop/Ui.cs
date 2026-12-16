@@ -9,6 +9,7 @@ public interface IAgentUi
 {
     T Status<T>(string text, Func<T> action);
     void Thought(string text);
+    void Stream(string chunk) { }
     void Warn(string text);
     void ToolCall(string name, JsonElement args);
     void Observation(string text);

@@ -8,7 +8,10 @@ public sealed record ChatMessage(string Role, string Content);
 
 public interface ILlm
 {
-    string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default);
+    string Chat(
+        IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellation = default,
+        Action<string>? onChunk = null);
 }
 
 public sealed class LlmException : Exception
@@ -38,20 +41,15 @@ public sealed class OllamaClient : ILlm
         NumCtx = numCtx;
     }
 
-    public string Chat(IReadOnlyList<ChatMessage> messages, CancellationToken cancellation = default)
+    public string Chat(
+        IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellation = default,
+        Action<string>? onChunk = null)
     {
-        var options = new Dictionary<string, object> { ["temperature"] = Temperature };
-        if (NumCtx is > 0)
-            options["num_ctx"] = NumCtx.Value;
+        if (onChunk is not null)
+            return ChatStreaming(messages, cancellation, onChunk);
 
-        var payload = new Dictionary<string, object?>
-        {
-            ["model"] = Model,
-            ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
-            ["stream"] = false,
-            ["options"] = options,
-        };
-
+        var payload = BuildPayload(messages, stream: false);
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         HttpResponseMessage response;
         try
@@ -79,6 +77,79 @@ public sealed class OllamaClient : ILlm
                 throw new LlmException("Ollama returned an empty message.");
             return message;
         }
+    }
+
+    private string ChatStreaming(
+        IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellation,
+        Action<string> onChunk)
+    {
+        var payload = BuildPayload(messages, stream: true);
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        HttpResponseMessage response;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/api/chat")
+            {
+                Content = content,
+            };
+            response = Http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation)
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new LlmException(
+                $"Could not reach Ollama at {BaseUrl}: {ex.Message}. Run `codeloop setup` or start `ollama serve`.",
+                ex);
+        }
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new LlmException($"Model '{Model}' was not found. Pull it with: ollama pull {Model}");
+            if (!response.IsSuccessStatusCode)
+                throw new LlmException($"Ollama error {(int)response.StatusCode}");
+
+            using var stream = response.Content.ReadAsStream(cancellation);
+            using var reader = new StreamReader(stream);
+            var builder = new StringBuilder();
+            while (reader.ReadLine() is { } line)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                using var doc = JsonDocument.Parse(line);
+                if (doc.RootElement.TryGetProperty("error", out var error))
+                    throw new LlmException(error.GetString() ?? "Ollama error");
+                if (!doc.RootElement.TryGetProperty("message", out var message) ||
+                    !message.TryGetProperty("content", out var contentElement))
+                    continue;
+                var chunk = contentElement.GetString();
+                if (string.IsNullOrEmpty(chunk))
+                    continue;
+                builder.Append(chunk);
+                onChunk(chunk);
+            }
+            if (builder.Length == 0)
+                throw new LlmException("Ollama returned an empty message.");
+            return builder.ToString();
+        }
+    }
+
+    private Dictionary<string, object?> BuildPayload(IReadOnlyList<ChatMessage> messages, bool stream)
+    {
+        var options = new Dictionary<string, object> { ["temperature"] = Temperature };
+        if (NumCtx is > 0)
+            options["num_ctx"] = NumCtx.Value;
+        return new Dictionary<string, object?>
+        {
+            ["model"] = Model,
+            ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
+            ["stream"] = stream,
+            ["options"] = options,
+        };
     }
 
     public List<string> ListModels()

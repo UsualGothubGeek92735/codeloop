@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace CodeLoop;
 
@@ -119,8 +121,45 @@ public static class Protocol
         return null;
     }
 
-    private static JsonElement? Prop(JsonElement element, params string[] names)
+    /// <summary>Extract a growing "final" string from a partially streamed JSON reply.</summary>
+    public static string? PartialFinal(string text)
     {
+        if (string.IsNullOrEmpty(text))
+            return null;
+        var match = Regex.Match(text, "\"final\"\\s*:\\s*\"", RegexOptions.Singleline);
+        if (!match.Success)
+            return null;
+
+        var builder = new StringBuilder();
+        for (var index = match.Index + match.Length; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (character == '\\' && index + 1 < text.Length)
+            {
+                var next = text[++index];
+                builder.Append(next switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => next,
+                });
+            }
+            else if (character == '"')
+            {
+                break;
+            }
+            else
+            {
+                builder.Append(character);
+            }
+        }
+        return builder.Length == 0 ? null : builder.ToString();
+    }
+
+    private static JsonElement? Prop(JsonElement element, params string[] names)    {
         if (element.ValueKind != JsonValueKind.Object)
             return null;
         foreach (var name in names)
