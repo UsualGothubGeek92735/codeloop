@@ -338,13 +338,17 @@ Prompt commands (type them as a task):
         if (desktop)
         {
             AutoInstall(ui);
-            Console.WriteLine("Opening the CodeLoop desktop UI...");
+            Console.WriteLine("Opening the CodeLoop desktop app...");
             if (GtkDesktopHost.TryRun(config, workdir, assumeYes))
                 return 0;
-            Console.WriteLine("Native GTK UI unavailable; trying the terminal window host.");
+            Console.WriteLine("Native GTK UI unavailable; opening a terminal window...");
             if (NativeDesktopHost.TryRun(workdir))
                 return 0;
-            Console.WriteLine("No native window available; opening the local web app.");
+            if (OperatingSystem.IsLinux())
+            {
+                ui.Error("No graphical window is available. Run `codeloop` in a terminal instead.");
+                return 1;
+            }
             return DesktopHost.Run(config, workdir, assumeYes, openBrowser: !noBrowser, port: desktopPort);
         }
 

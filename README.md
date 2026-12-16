@@ -180,8 +180,9 @@ Unknown slash commands are passed to the AI unchanged.
 - **Linux**: a native GTK chat window with a sidebar (model, profile, permissions, audit, SSH,
   app management), a styled chat transcript with user/assistant bubbles and tool activity,
   a composer, a live status spinner and approval dialogs. No browser, no terminal.
-- **Fallback**: if GTK is unavailable it uses a terminal window, then the local web app on
-  `127.0.0.1` in a Chromium-based browser.
+- **Linux fallback**: a terminal window, never a browser.
+- **Other platforms**: the local web app on `127.0.0.1` in a Chromium-based browser when no
+  native window host exists.
 
 The launcher checks the Ollama server and the model before opening the app. If the
 configured model is installed it goes straight in; if another model is installed it uses
