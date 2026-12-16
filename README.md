@@ -65,6 +65,24 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - Chrome, Edge, Brave or Chromium for the desktop app window and browser automation
 - .NET 10 SDK only if you build from source
 
+## Ollama
+
+CodeLoop uses a **local** Ollama server at `http://localhost:11434` and never sends model
+traffic to the cloud. If Ollama is installed but not running, CodeLoop starts it automatically
+when the app, desktop UI or a background job connects. If the configured model is missing it
+switches to an installed model.
+
+To keep Ollama available across reboots, enable its service
+(`sudo systemctl enable --now ollama` on Linux). CodeLoop cannot keep it online if Ollama is
+uninstalled or crashes.
+
+## Startup checks
+
+Opening CodeLoop runs the safe setup steps automatically: repairs launchers and desktop
+entries, keeps the embedded VS Code extension current, verifies SSH key/config/agent, starts
+Ollama, and chooses an available model. Steps that need administrator rights or download
+system packages still go through `codeloop setup`.
+
 Linux tool installs support **apt, dnf, yum, pacman, zypper, apk, xbps and emerge**. SSH service
 management supports **systemd, OpenRC and classic init scripts**. The shell tool offers
 **cmd, PowerShell and pwsh** on Windows and **sh, bash or zsh** on macOS/Linux.

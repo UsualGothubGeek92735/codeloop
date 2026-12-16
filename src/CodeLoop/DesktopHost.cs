@@ -39,6 +39,8 @@ public sealed class DesktopSession
     public Agent CreateAgent(IAgentUi ui)
     {
         EditorIntegration.Configure(Config.OpenEditorOnWrite);
+        if (!Bootstrap.ServerUp(Config.OllamaUrl))
+            Bootstrap.EnsureServer(Config.OllamaUrl, new Ui());
         var llm = new OllamaClient(Config.Model, Config.OllamaUrl, Config.Temperature, Config.NumCtx);
         var registry = ToolSetup.BuildRegistry(Workdir, Config.BrowserHeadless);
         var policy = new PermissionPolicy(PermissionsStore.Load(), Workdir);

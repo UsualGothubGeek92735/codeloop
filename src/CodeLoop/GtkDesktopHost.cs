@@ -928,11 +928,12 @@ public static class GtkDesktopHost
 
             try
             {
-                if (!Bootstrap.ServerUp(_config.OllamaUrl))
+                if (!Bootstrap.ServerUp(_config.OllamaUrl) &&
+                    !Bootstrap.EnsureServer(_config.OllamaUrl, new Ui()))
                 {
                     Post(() => AddChat(
                         "error",
-                        $"Ollama is offline at {Escape(_config.OllamaUrl)}. Run `codeloop setup` or start it."));
+                        $"Ollama is offline at {Escape(_config.OllamaUrl)} and could not be started. Run `codeloop setup`."));
                     return;
                 }
                 var models = new OllamaClient(_config.Model, _config.OllamaUrl).ListModels();
@@ -1481,6 +1482,138 @@ entry {
   color: rgba(255,255,255,0.55);
 }
 .context { color: #5b6b84; font-size: 10px; }
+
+/* AI Buddy inspired theme: slate surfaces, mint accent, amber highlights, gradients. */
+window {
+  background-image: linear-gradient(150deg, #0f1217 0%, #14211f 45%, #191e25 100%);
+}
+.brand { color: #67dcb8; }
+.sub { color: #98a6b3; }
+.section { color: #6d7b89; }
+.value { color: #67dcb8; }
+.sidebar {
+  background-color: rgba(25, 30, 37, 0.78);
+  background-image: linear-gradient(180deg, rgba(103, 220, 184, 0.08), rgba(25, 30, 37, 0.0) 45%);
+  border-right: 1px solid rgba(103, 220, 184, 0.18);
+  box-shadow: 8px 0 34px rgba(0, 0, 0, 0.45);
+}
+.chat-list, .chat-list viewport { background-color: transparent; }
+.chat-item { background-color: transparent; border-radius: 10px; }
+.chat-item:hover { background-color: rgba(103, 220, 184, 0.10); }
+.chat-item-active {
+  background-image: linear-gradient(135deg, rgba(103, 220, 184, 0.30), rgba(43, 82, 73, 0.65));
+  border: 1px solid rgba(103, 220, 184, 0.45);
+  box-shadow: 0 4px 16px rgba(103, 220, 184, 0.18);
+}
+.chat-title { color: #e2e9f1; }
+.chat-preview { color: #98a6b3; }
+.chat-avatar {
+  background-color: rgba(103, 220, 184, 0.16);
+  color: #67dcb8;
+  border-radius: 999px;
+  padding: 2px 6px;
+}
+.chat-item-active .chat-avatar { background-color: #67dcb8; color: #0d251f; }
+.compose {
+  background-image: linear-gradient(135deg, #67dcb8, #2b9f84);
+  background-color: #67dcb8;
+  color: #0d251f;
+  border: none;
+}
+.header {
+  background-color: rgba(25, 30, 37, 0.72);
+  background-image: linear-gradient(180deg, rgba(103, 220, 184, 0.08), rgba(25, 30, 37, 0.0));
+  border-bottom: 1px solid rgba(103, 220, 184, 0.16);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
+}
+.header-title { color: #e2e9f1; }
+.status { color: #67dcb8; }
+.context { color: #6d7b89; }
+.chat-area, .chat-area viewport { background-color: #0f1217; }
+.user {
+  background-color: #67dcb8;
+  background-image: linear-gradient(135deg, #67dcb8, #2fae8e);
+  color: #0d251f;
+  border: 1px solid rgba(226, 233, 241, 0.25);
+  box-shadow: 0 6px 18px rgba(103, 220, 184, 0.20);
+}
+.assistant {
+  background-color: rgba(32, 38, 46, 0.86);
+  background-image: linear-gradient(180deg, rgba(103, 220, 184, 0.05), rgba(32, 38, 46, 0.0));
+  color: #e2e9f1;
+  border: 1px solid rgba(64, 75, 89, 0.75);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.assistant-avatar {
+  background-color: #67dcb8;
+  background-image: linear-gradient(135deg, #67dcb8, #2b9f84);
+  color: #0d251f;
+}
+.tool { color: #67dcb8; }
+.thought { color: #98a6b3; }
+.review { color: #ffc269; }
+.review-clean { color: #67dcb8; }
+.error { color: #ff786e; }
+.day { color: #6d7b89; }
+.expander { color: #98a6b3; }
+.observation-text { color: #a6b1be; }
+.composer {
+  background-color: rgba(25, 30, 37, 0.78);
+  background-image: linear-gradient(0deg, rgba(103, 220, 184, 0.06), rgba(25, 30, 37, 0.0));
+  border-top: 1px solid rgba(103, 220, 184, 0.16);
+}
+entry {
+  background-color: rgba(15, 18, 23, 0.85);
+  color: #e2e9f1;
+  border: 1px solid rgba(64, 75, 89, 0.9);
+  border-radius: 18px;
+}
+entry:focus { border-color: #67dcb8; }
+.send {
+  background-image: linear-gradient(135deg, #67dcb8, #2b9f84);
+  background-color: #67dcb8;
+  color: #0d251f;
+  border: none;
+}
+.send:hover { background-image: linear-gradient(135deg, #8be9cd, #35b595); }
+.stop {
+  background-color: rgba(255, 120, 110, 0.16);
+  color: #ff786e;
+  border: 1px solid rgba(255, 120, 110, 0.4);
+  border-radius: 18px;
+}
+.suggestion {
+  background-color: rgba(32, 38, 46, 0.78);
+  color: #e2e9f1;
+  border: 1px solid rgba(64, 75, 89, 0.8);
+  border-radius: 12px;
+}
+.suggestion:hover { border-color: #67dcb8; background-color: rgba(39, 67, 61, 0.85); }
+.welcome-logo {
+  background-color: #67dcb8;
+  background-image: linear-gradient(135deg, #67dcb8, #2b9f84);
+  color: #0d251f;
+}
+.welcome-title { color: #e2e9f1; }
+.welcome-sub { color: #98a6b3; }
+.footer-button { color: #98a6b3; }
+.footer-button:hover { color: #67dcb8; background-color: rgba(103, 220, 184, 0.10); }
+combobox, combobox button {
+  background-color: rgba(41, 48, 58, 0.85);
+  color: #e2e9f1;
+  border: 1px solid rgba(67, 83, 91, 0.9);
+  border-radius: 8px;
+}
+.dialog-text { color: #e2e9f1; }
+button {
+  background-color: rgba(41, 48, 58, 0.85);
+  color: #e2e9f1;
+  border: 1px solid rgba(67, 83, 91, 0.9);
+}
+button:hover {
+  background-color: rgba(39, 67, 61, 0.9);
+  border-color: rgba(103, 220, 184, 0.45);
+}
 """;
 
         var css = glass
@@ -1488,16 +1621,16 @@ entry {
             : baseCss + """
 
 /* Flat theme when Liquid glass is disabled in the companion. */
-window { background-image: none; background-color: #0b0b0d; }
-.sidebar { background-color: #141416; background-image: none; box-shadow: none; border-right: 1px solid #2c2c2e; }
-.header { background-color: #1c1c1e; background-image: none; box-shadow: none; border-bottom: 1px solid #2c2c2e; }
-.composer { background-color: #1c1c1e; background-image: none; box-shadow: none; border-top: 1px solid #2c2c2e; }
-.assistant { background-color: #26262a; background-image: none; border: none; box-shadow: none; }
-.user { background-color: #0a84ff; background-image: none; border: none; box-shadow: none; }
-.chat-item-active { background-image: none; background-color: #0a84ff; border: none; box-shadow: none; }
-entry { background-color: #2c2c2e; border: 1px solid #3a3a3c; box-shadow: none; }
-.suggestion { background-color: #1c1c1e; border: 1px solid #2c2c2e; box-shadow: none; }
-.compose { background-color: #2c2c2e; border: none; }
+window { background-image: none; background-color: #0f1217; }
+.sidebar { background-color: #191e25; background-image: none; box-shadow: none; border-right: 1px solid #404b59; }
+.header { background-color: #191e25; background-image: none; box-shadow: none; border-bottom: 1px solid #404b59; }
+.composer { background-color: #191e25; background-image: none; box-shadow: none; border-top: 1px solid #404b59; }
+.assistant { background-color: #20262e; background-image: none; border: none; box-shadow: none; }
+.user { background-color: #67dcb8; background-image: none; color: #0d251f; border: none; box-shadow: none; }
+.chat-item-active { background-image: none; background-color: #2b5249; border: none; box-shadow: none; }
+entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; }
+.suggestion { background-color: #20262e; border: 1px solid #404b59; box-shadow: none; }
+.compose { background-color: #67dcb8; color: #0d251f; border: none; }
 """;
 
         var provider = gtk_css_provider_new();
