@@ -19,6 +19,32 @@ public static class GtkDesktopHost
     private delegate void WidgetCallback(IntPtr widget, IntPtr data);
     private delegate int IdleCallback(IntPtr data);
 
+    private static readonly string[] SuggestionLabels =
+    {
+        "Debug this project",
+        "Debug SSH",
+        "Run the tests",
+        "Explain this project",
+    };
+
+    private static readonly string[] SuggestionPrompts =
+    {
+        "/debug",
+        "/ssh-debug",
+        "/test",
+        "/explain the files in this project",
+    };
+
+    private static readonly WidgetCallback OnSuggestion = (_, data) =>
+    {
+        var index = data.ToInt32();
+        if (index < 0 || index >= SuggestionPrompts.Length)
+            return;
+        gtk_entry_set_text(_entry, SuggestionPrompts[index]);
+        gtk_widget_grab_focus(_entry);
+        SendMessage();
+    };
+
     private static readonly WidgetCallback OnDestroy = (_, _) => gtk_main_quit();
     private static readonly WidgetCallback OnSend = (_, _) => SendMessage();
     private static readonly WidgetCallback OnNewChat = (_, _) => NewChat();
@@ -119,9 +145,12 @@ public static class GtkDesktopHost
         gtk_box_pack_start(sidebar, brand, false, false, 0);
         gtk_box_pack_start(sidebar, Label("local AI agent", "sub", selectable: false), false, false, 0);
 
-        var newChat = Button("＋  New chat", OnNewChat);
-        AddClass(newChat, "new-chat");
-        gtk_box_pack_start(sidebar, newChat, false, false, 4);
+        var brandRow = gtk_box_new(1, 6);
+        gtk_box_pack_start(sidebar, brandRow, false, false, 2);
+        gtk_box_pack_start(brandRow, Label("Chats", "section", selectable: false), true, true, 0);
+        var compose = Button("＋", OnNewChat);
+        AddClass(compose, "compose");
+        gtk_box_pack_end(brandRow, compose, false, false, 0);
 
         var listScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(listScrolled, 1, 1);
@@ -159,11 +188,11 @@ public static class GtkDesktopHost
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
         AddClass(_chatScrolled, "chat-area");
-        _chatBox = gtk_box_new(0, 4);
-        gtk_widget_set_margin_start(_chatBox, 20);
-        gtk_widget_set_margin_end(_chatBox, 20);
-        gtk_widget_set_margin_top(_chatBox, 16);
-        gtk_widget_set_margin_bottom(_chatBox, 16);
+        _chatBox = gtk_box_new(0, 5);
+        gtk_widget_set_margin_start(_chatBox, 70);
+        gtk_widget_set_margin_end(_chatBox, 70);
+        gtk_widget_set_margin_top(_chatBox, 18);
+        gtk_widget_set_margin_bottom(_chatBox, 18);
         AddClass(_chatBox, "chat-area");
         gtk_container_add(_chatScrolled, _chatBox);
         gtk_box_pack_start(main, _chatScrolled, true, true, 0);
@@ -172,10 +201,12 @@ public static class GtkDesktopHost
         AddClass(composer, "composer");
         _entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(_entry, "Message CodeLoop…");
+        gtk_widget_set_margin_start(_entry, 60);
         g_signal_connect_data(_entry, "activate", Fp(OnSend), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_box_pack_start(composer, _entry, true, true, 0);
         _sendButton = Button("↑", OnSend);
-        gtk_widget_set_size_request(_sendButton, 36, 34);
+        gtk_widget_set_size_request(_sendButton, 38, 36);
+        gtk_widget_set_margin_end(_sendButton, 60);
         AddClass(_sendButton, "send");
         gtk_box_pack_start(composer, _sendButton, false, false, 0);
         gtk_box_pack_start(main, composer, false, false, 0);
@@ -282,6 +313,10 @@ public static class GtkDesktopHost
             if (ReferenceEquals(chat, _currentChat))
                 AddClass(item, "chat-item-active");
 
+            var row = gtk_box_new(1, 7);
+            var avatar = Label("◆", "chat-avatar", selectable: false);
+            gtk_widget_set_valign(avatar, 1);
+            gtk_box_pack_start(row, avatar, false, false, 0);
             var box = gtk_box_new(0, 1);
             var title = Label(
                 "<b>" + Escape(Trim(chat.Title, 26)) + "</b>",
@@ -294,7 +329,8 @@ public static class GtkDesktopHost
             gtk_label_set_ellipsize(preview, 3);
             gtk_box_pack_start(box, title, false, false, 0);
             gtk_box_pack_start(box, preview, false, false, 0);
-            gtk_container_add(item, box);
+            gtk_box_pack_start(row, box, true, true, 0);
+            gtk_container_add(item, row);
             g_signal_connect_data(item, "clicked", Fp(OnChatSelected), new IntPtr(index), IntPtr.Zero, 0);
             gtk_box_pack_start(_chatList, item, false, false, 0);
             gtk_widget_show_all(item);
@@ -326,15 +362,70 @@ public static class GtkDesktopHost
 
         if (chat.Messages.Count == 0)
         {
-            AddChat(
-                "assistant",
-                MarkdownToPango(
-                    "Hi, I'm CodeLoop. I can write code, run commands, use SSH, search the web and more.\n\nWhat should we build?"));
+            AddWelcome();
             return;
         }
+
+        AddDay(chat);
         foreach (var message in chat.Messages)
             RenderMessage(message.Role, message.Text);
         ScrollToBottom();
+    }
+
+    private static void AddWelcome()
+    {
+        var box = gtk_box_new(0, 8);
+        gtk_widget_set_halign(box, 3);
+        gtk_widget_set_valign(box, 3);
+        gtk_widget_set_margin_top(box, 24);
+
+        var logo = Label("<span size=\"xx-large\" weight=\"bold\">◆</span>", "welcome-logo", selectable: false);
+        gtk_widget_set_halign(logo, 3);
+        gtk_box_pack_start(box, logo, false, false, 0);
+
+        var title = Label("<span size=\"x-large\" weight=\"bold\">How can I help?</span>", "welcome-title", selectable: false);
+        gtk_widget_set_halign(title, 3);
+        gtk_box_pack_start(box, title, false, false, 0);
+
+        var sub = Label(
+            "I can write code, run commands, debug, use SSH, search the web and more.",
+            "welcome-sub",
+            selectable: false);
+        gtk_widget_set_halign(sub, 3);
+        gtk_box_pack_start(box, sub, false, false, 4);
+
+        for (var rowIndex = 0; rowIndex < 2; rowIndex++)
+        {
+            var row = gtk_box_new(1, 8);
+            gtk_widget_set_halign(row, 3);
+            for (var column = 0; column < 2; column++)
+            {
+                var index = rowIndex * 2 + column;
+                if (index >= SuggestionLabels.Length)
+                    break;
+                var button = gtk_button_new_with_label(SuggestionLabels[index]);
+                AddClass(button, "suggestion");
+                g_signal_connect_data(button, "clicked", Fp(OnSuggestion), new IntPtr(index), IntPtr.Zero, 0);
+                gtk_box_pack_start(row, button, false, false, 0);
+            }
+            gtk_box_pack_start(box, row, false, false, 2);
+        }
+
+        gtk_box_pack_start(_chatBox, box, true, true, 0);
+        gtk_widget_show_all(box);
+        ChatWidgets.Add(box);
+    }
+
+    private static void AddDay(ChatSession chat)
+    {
+        var text = DateTimeOffset.TryParse(chat.CreatedAt, out var when)
+            ? when.LocalDateTime.ToString("dddd, MMM d · h:mm tt")
+            : "Today";
+        var label = Label(Escape(text), "day", selectable: false);
+        gtk_widget_set_halign(label, 3);
+        gtk_box_pack_start(_chatBox, label, false, false, 4);
+        gtk_widget_show(label);
+        ChatWidgets.Add(label);
     }
 
     private static void RenderMessage(string role, string text)
@@ -342,10 +433,10 @@ public static class GtkDesktopHost
         switch (role)
         {
             case "user":
-                AddChat("user", Escape(text), alignEnd: true);
+                AddBubble("user", Escape(text), alignEnd: true, avatar: false);
                 break;
             case "assistant":
-                AddChat("assistant", MarkdownToPango(text));
+                AddBubble("assistant", MarkdownToPango(text), alignEnd: false, avatar: true);
                 break;
             case "tool":
                 RenderTool(text);
@@ -481,12 +572,42 @@ public static class GtkDesktopHost
         gtk_label_set_line_wrap_mode(label, 2);
         gtk_label_set_xalign(label, 0);
         gtk_label_set_selectable(label, 1);
-        gtk_label_set_max_width_chars(label, cssClass == "user" ? 60 : 100);
-        gtk_widget_set_halign(label, alignEnd ? 2 : 1);
+        gtk_label_set_max_width_chars(label, cssClass == "user" ? 58 : 100);
+        gtk_widget_set_halign(label, cssClass == "day" ? 3 : alignEnd ? 2 : 1);
         AddClass(label, cssClass);
         gtk_box_pack_start(_chatBox, label, false, false, 0);
         gtk_widget_show(label);
         ChatWidgets.Add(label);
+        ScrollToBottom();
+    }
+
+    private static void AddBubble(string cssClass, string markup, bool alignEnd, bool avatar)
+    {
+        var row = gtk_box_new(1, 7);
+        if (avatar)
+        {
+            var badge = Label("◆", "assistant-avatar", selectable: false);
+            gtk_widget_set_valign(badge, 1);
+            gtk_box_pack_start(row, badge, false, false, 0);
+        }
+
+        var label = gtk_label_new(null);
+        gtk_label_set_markup(label, markup);
+        gtk_label_set_line_wrap(label, 1);
+        gtk_label_set_line_wrap_mode(label, 2);
+        gtk_label_set_xalign(label, 0);
+        gtk_label_set_selectable(label, 1);
+        gtk_label_set_max_width_chars(label, alignEnd ? 58 : 78);
+        gtk_widget_set_halign(label, alignEnd ? 2 : 1);
+        AddClass(label, cssClass);
+
+        if (alignEnd)
+            gtk_box_pack_end(row, label, false, false, 0);
+        else
+            gtk_box_pack_start(row, label, false, false, 0);
+        gtk_box_pack_start(_chatBox, row, false, true, 0);
+        gtk_widget_show_all(row);
+        ChatWidgets.Add(row);
         ScrollToBottom();
     }
 
@@ -988,6 +1109,21 @@ entry:focus { border-color: #0a84ff; }
 .send:disabled { opacity: 0.4; }
 .dialog-text { font-family: monospace; font-size: 11px; }
 .value { color: #64d2ff; font-family: monospace; font-size: 11px; }
+.section { color: #6e6e73; font-size: 9px; font-weight: 700; }
+.compose { background-image: none; background-color: #2c2c2e; color: #64d2ff; border-radius: 999px; padding: 0 8px; font-weight: 700; }
+.chat-avatar { background-color: #2c2c2e; color: #64d2ff; border-radius: 999px; padding: 2px 6px; font-size: 9px; }
+.chat-item-active .chat-avatar { background-color: rgba(255,255,255,0.22); color: #ffffff; }
+.user { border-radius: 18px; padding: 9px 14px; }
+.assistant { border-radius: 18px; padding: 10px 14px; }
+.assistant-avatar { background-color: #22d3ee; color: #041018; border-radius: 999px; padding: 2px 6px; font-size: 9px; font-weight: 700; }
+.day { color: #6e6e73; font-size: 10px; margin: 6px 0; }
+.welcome-logo { background-color: #0a84ff; color: #ffffff; border-radius: 999px; padding: 10px 20px; }
+.welcome-title { color: #f2f2f7; }
+.welcome-sub { color: #8e8e93; font-size: 11px; }
+.suggestion { background-image: none; background-color: #1c1c1e; color: #f2f2f7; border: 1px solid #2c2c2e; border-radius: 12px; padding: 7px 12px; font-size: 11px; }
+.suggestion:hover { border-color: #0a84ff; background-color: #142033; }
+.chat-item { padding: 6px 8px; }
+.header-title { font-size: 13px; }
 """;
 
         var provider = gtk_css_provider_new();
@@ -1066,6 +1202,7 @@ entry:focus { border-color: #0a84ff; }
     [DllImport(Gtk)] private static extern void gtk_widget_set_sensitive(IntPtr widget, int sensitive);
     [DllImport(Gtk)] private static extern void gtk_widget_set_size_request(IntPtr widget, int width, int height);
     [DllImport(Gtk)] private static extern void gtk_widget_set_halign(IntPtr widget, int align);
+    [DllImport(Gtk)] private static extern void gtk_widget_set_valign(IntPtr widget, int align);
     [DllImport(Gtk)] private static extern void gtk_widget_grab_focus(IntPtr widget);
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_start(IntPtr widget, int margin);
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_end(IntPtr widget, int margin);
