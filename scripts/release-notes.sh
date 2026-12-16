@@ -2,7 +2,7 @@
 # Generate detailed release notes from the commits since the previous release tag.
 set -euo pipefail
 
-run_number="${1:-0}"
+run_number="${1:-0.1.0}"
 tag="v${run_number}"
 repo_url="https://github.com/UsualGothubGeek92735/codeloop"
 

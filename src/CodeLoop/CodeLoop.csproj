@@ -7,7 +7,8 @@
     <Nullable>enable</Nullable>
     <AssemblyName>codeloop</AssemblyName>
     <RootNamespace>CodeLoop</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version Condition="'$(Version)' == '' and Exists('$(MSBuildProjectDirectory)/../../VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../VERSION').Trim())</Version>
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>

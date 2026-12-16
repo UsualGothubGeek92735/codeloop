@@ -8,7 +8,23 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Compute next version
+        id: version
+        run: echo "version=$(bash scripts/next-version.sh)" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -20,7 +36,7 @@ jobs:
         run: dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj -c Release
 
   extension:
-    needs: test
+    needs: [test, prepare]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,7 +45,7 @@ jobs:
           node-version: "22"
       - name: Set extension version
         working-directory: vscode-extension
-        run: npm version "0.1.${GITHUB_RUN_NUMBER}" --no-git-tag-version
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version
       - name: Package VS Code extension
         working-directory: vscode-extension
         run: npx --yes @vscode/vsce package --no-dependencies
@@ -40,7 +56,7 @@ jobs:
           path: vscode-extension/*.vsix
 
   build:
-    needs: [test, extension]
+    needs: [test, extension, prepare]
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +92,7 @@ jobs:
         run: >
           dotnet publish src/CodeLoop/CodeLoop.csproj
           -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:Version=${{ needs.prepare.outputs.version }}
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true
@@ -108,7 +125,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    needs: [build, extension]
+    needs: [build, extension, prepare]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -125,7 +142,7 @@ jobs:
         run: git archive --format=tar.gz -o codeloop-source.tar.gz HEAD
 
       - name: Generate release notes
-        run: bash scripts/release-notes.sh "${{ github.run_number }}" > release-notes.md
+        run: bash scripts/release-notes.sh "${{ needs.prepare.outputs.version }}" > release-notes.md
 
       - name: Show release files
         run: ls -lh artifacts codeloop-source.tar.gz
@@ -133,8 +150,8 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ github.run_number }}
-          name: CodeLoop build ${{ github.run_number }}
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: CodeLoop v${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
           make_latest: true
           files: |

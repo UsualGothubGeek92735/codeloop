@@ -451,6 +451,13 @@ ASP.NET Core framework included in .NET.
 The VS Code extension lives in `vscode-extension/` and is packaged with
 `npx @vscode/vsce package --no-dependencies`.
 
+## Versioning
+
+Releases are tagged with semantic versions (`v1.0.0`). The `VERSION` file is the base: edit
+it to bump the minor or major version (`1.1.0`, `2.0.0`); otherwise each push releases the next
+unused patch (`1.0.1`, `1.0.2`, ...). The app, the VS Code extension and the release tag all
+share the same version.
+
 ## Releases
 
 `.github/workflows/release.yml` runs on every push to `main`:
