@@ -136,6 +136,37 @@ var tests = new List<(string Name, Action Body)>
         Assert(windows.Any(s => s.Kind == VoiceInstallKind.Winget && s.Target == "Gyan.FFmpeg"), "windows recorder");
         Assert(windows.Any(s => s.Kind == VoiceInstallKind.Hex), "windows speech-to-text");
     }),
+    ("ai cursor has a session colour", () =>
+    {
+        Assert(AiCursor.Color.StartsWith('#') && AiCursor.Color.Length == 7, "hex colour");
+        Assert(AiCursor.Markup("hi").Contains(AiCursor.Color), "markup uses the colour");
+    }),
+    ("screen info reports the display", () =>
+    {
+        if (Environment.GetEnvironmentVariable("DISPLAY") is null)
+            return;
+        var tool = ScreenTools.Build().First(t => t.Name == "screen_info");
+        var output = tool.Run(new ToolArgs(Json(new { })));
+        Assert(output.Contains("screen:"), "screen size present");
+    }),
+    ("browser cursor and click (manual)", () =>
+    {
+        if (Environment.GetEnvironmentVariable("CODELOOP_BROWSER_TEST") != "1")
+            return;
+        var session = new BrowserSession(headless: false);
+        try
+        {
+            var html = "<button id=\"b\" onclick=\"document.body.innerText='clicked'\">Click</button>";
+            session.Open("data:text/html," + Uri.EscapeDataString(html));
+            session.Click("#b");
+            Thread.Sleep(300);
+            Assert(session.Snapshot(500).Contains("clicked"), "the click worked");
+        }
+        finally
+        {
+            session.Close();
+        }
+    }),
     ("install tool detects an existing tool", () =>
     {
         var tool = EnvironmentTools.Build(Path.GetTempPath()).First(t => t.Name == "install_tool");

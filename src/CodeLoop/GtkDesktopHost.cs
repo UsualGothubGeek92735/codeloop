@@ -518,7 +518,8 @@ public static class GtkDesktopHost
         var rest = space < 0 ? "" : text[(space + 1)..];
         AddChat(
             "tool",
-            $"◆ <b>{Escape(name)}</b>  <span foreground=\"#8b9bb4\">{Escape(Trim(rest, 160))}</span>");
+            AiCursor.Markup(
+                $"<b>{Escape(name)}</b>  <span foreground=\"#8b9bb4\">{Escape(Trim(rest, 160))}</span>"));
     }
 
     private static void Persist(string role, string text)

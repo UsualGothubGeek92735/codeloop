@@ -308,7 +308,56 @@ public sealed class BrowserSession
             result.TryGetProperty("errorText", out var error))
             throw new ToolException($"Could not open {url}: {error.GetString()}");
         WaitForNavigation(url, 30_000);
+        ShowCursor(240, 180);
         return $"Opened {EvalString("location.href")} (title: {EvalString("document.title")})";
+    }
+
+    private void ShowCursor(double x, double y)
+    {
+        var xJson = JsonSerializer.Serialize(x);
+        var yJson = JsonSerializer.Serialize(y);
+        var colorJson = JsonSerializer.Serialize(AiCursor.Color);
+        var expression = $$"""
+            (() => {
+              let el = document.getElementById('__codeloop_cursor');
+              if (!el) {
+                el = document.createElement('div');
+                el.id = '__codeloop_cursor';
+                el.style.position = 'fixed';
+                el.style.left = '0';
+                el.style.top = '0';
+                el.style.width = '20px';
+                el.style.height = '20px';
+                el.style.pointerEvents = 'none';
+                el.style.zIndex = '2147483647';
+                el.style.transition = 'transform 180ms ease';
+                el.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24"><path d="M4 2 L20 12 L12 14 L9 22 Z" fill="' + {{colorJson}} + '" stroke="#0b0b0d" stroke-width="1.4"/></svg>';
+                document.documentElement.appendChild(el);
+              }
+              el.style.transform = 'translate(' + {{xJson}} + 'px,' + {{yJson}} + 'px)';
+              return true;
+            })()
+            """;
+        Evaluate(expression);
+    }
+
+    private (double X, double Y)? ElementCenter(string selector)
+    {
+        var selectorJson = JsonSerializer.Serialize(selector);
+        var expression = $$"""
+            (() => {
+              const el = document.querySelector({{selectorJson}});
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+            })()
+            """;
+        var value = Evaluate(expression);
+        if (value.ValueKind != JsonValueKind.Object)
+            return null;
+        if (!value.TryGetProperty("x", out var x) || !value.TryGetProperty("y", out var y))
+            return null;
+        return (x.GetDouble(), y.GetDouble());
     }
 
     private void WaitForNavigation(string url, int timeoutMs)
@@ -352,6 +401,11 @@ public sealed class BrowserSession
 
     public string Click(string selector)
     {
+        if (ElementCenter(selector) is { } center)
+        {
+            ShowCursor(center.X, center.Y);
+            Thread.Sleep(220);
+        }
         var expression = $$"""
             (() => {
               const el = document.querySelector({{JsonSerializer.Serialize(selector)}});
@@ -371,6 +425,11 @@ public sealed class BrowserSession
 
     public string TypeText(string selector, string text, bool submit)
     {
+        if (ElementCenter(selector) is { } center)
+        {
+            ShowCursor(center.X, center.Y);
+            Thread.Sleep(180);
+        }
         var submitJs = submit
             ? "if (el.form) { el.form.requestSubmit(); } else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); }"
             : "";

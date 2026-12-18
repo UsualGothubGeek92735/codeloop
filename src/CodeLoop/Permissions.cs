@@ -158,7 +158,7 @@ public sealed class PermissionPolicy
     private static readonly HashSet<string> ReadOnlyTools = new(StringComparer.Ordinal)
     {
         "read_file", "list_dir", "search_files", "web_search", "web_fetch",
-        "browser_snapshot", "serial_list", "ssh_status", "app_status",
+        "browser_snapshot", "serial_list", "ssh_status", "app_status", "screen_info",
     };
 
     private readonly string _workdir;

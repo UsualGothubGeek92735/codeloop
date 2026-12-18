@@ -44,6 +44,7 @@ public static class EnvironmentTools
         new("curl", "curl", new[] { "--version" }),
         new("ssh", "ssh", new[] { "-V" }),
         new("vscode", "code", new[] { "--version" }),
+        new("xdotool", "xdotool", new[] { "--version" }),
     };
 
     private static readonly Dictionary<string, PackageInfo> Packages = new(StringComparer.OrdinalIgnoreCase)
