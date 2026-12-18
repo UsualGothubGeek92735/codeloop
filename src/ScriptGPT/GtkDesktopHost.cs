@@ -1762,12 +1762,12 @@ button:hover {
 
 /* Messages-style conversation details. */
 .user {
-  background-color: #0a84ff;
-  background-image: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0));
-  color: #ffffff;
+  background-color: #67dcb8;
+  background-image: linear-gradient(135deg, #67dcb8, #2fae8e);
+  color: #0d251f;
   border: none;
   border-radius: 18px 18px 5px 18px;
-  box-shadow: 0 4px 14px rgba(10,132,255,0.20);
+  box-shadow: 0 4px 14px rgba(103,220,184,0.22);
 }
 .assistant {
   background-color: #26262a;
@@ -1778,9 +1778,9 @@ button:hover {
   box-shadow: none;
 }
 .chat-item-active {
-  background-color: #0a84ff;
-  background-image: none;
-  border: none;
+  background-color: #2b5249;
+  background-image: linear-gradient(135deg, rgba(103,220,184,0.35), rgba(43,82,73,0.75));
+  border: 1px solid rgba(103,220,184,0.35);
 }
 .chat-time { color: #8e8e93; font-size: 9px; }
 .chat-item-active .chat-time { color: rgba(255,255,255,0.75); }
@@ -1793,12 +1793,12 @@ button:hover {
 .header-title { font-size: 14px; }
 entry { border-radius: 20px; padding: 7px 14px; }
 .send {
-  background-color: #0a84ff;
-  background-image: none;
+  background-color: #67dcb8;
+  background-image: linear-gradient(135deg, #67dcb8, #2b9f84);
   border-radius: 18px;
-  color: #ffffff;
+  color: #0d251f;
 }
-.send:hover { background-color: #409cff; background-image: none; }
+.send:hover { background-color: #8be9cd; background-image: linear-gradient(135deg, #8be9cd, #35b595); }
 .stop {
   background-color: #2c2c2e;
   color: #ff453a;
