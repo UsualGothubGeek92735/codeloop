@@ -375,6 +375,43 @@ var tests = new List<(string Name, Action Body)>
         Assert(result == "streamed", "final answer");
         Assert(ui.Streamed.Count > 0 && ui.Streamed[0].Contains("streamed"), "chunks forwarded");
     }),
+    ("agent repairs a failed tool before finishing", () =>
+    {
+        var registry = new ToolRegistry();
+        var attempts = 0;
+        registry.Add(new Tool(
+            "flaky",
+            "Fails once.",
+            new Dictionary<string, string>(),
+            _ =>
+            {
+                attempts++;
+                if (attempts == 1)
+                    throw new ToolException("boom");
+                return "fixed";
+            }));
+        var llm = new FakeLlm(new[]
+        {
+            """{"tool":"flaky","args":{}}""",
+            """{"final":"done"}""",
+            """{"tool":"flaky","args":{}}""",
+            """{"final":"done"}""",
+            """{"issues":[]}""",
+        });
+        var ui = new FakeUi();
+        var agent = new Agent(llm, registry, ui);
+        var result = agent.Run("task");
+        Assert(result == "done", "final answer returned");
+        Assert(attempts == 2, "tool retried");
+        Assert(ui.Warnings.Any(w => w.Contains("last tool")), "repair was requested");
+    }),
+    ("typing dots animate through equal-width frames", () =>
+    {
+        var frames = Enumerable.Range(0, 5).Select(GtkDesktopHost.TypingFrame).ToList();
+        Assert(frames.Distinct().Count() == 5, "five distinct frames");
+        Assert(frames.All(frame => frame.Length == 3), "equal width");
+        Assert(GtkDesktopHost.TypingFrame(5) == frames[0], "cycles");
+    }),
     ("protocol extracts a partial final", () =>
     {
         Assert(Protocol.PartialFinal("""{"thought":"x","final":"hel""") == "hel", "partial text");
@@ -555,12 +592,13 @@ sealed class FakeUi : IAgentUi
 {
     public List<IReadOnlyList<string>> Issues { get; } = new();
     public List<string> Streamed { get; } = new();
+    public List<string> Warnings { get; } = new();
 
     public T Status<T>(string text, Func<T> action) => action();
 
     public void Stream(string chunk) => Streamed.Add(chunk);
 
-    public void Warn(string text) { }
+    public void Warn(string text) => Warnings.Add(text);
 
     public void ToolCall(string name, JsonElement args) { }
 

@@ -122,6 +122,8 @@ If there are no real issues, reply exactly:
         var invalidReplies = 0;
         var toolCalls = 0;
         var evidenceNudges = 0;
+        var repairNudges = 0;
+        var lastToolFailed = false;
         var recentCalls = new List<string>();
         var successfulTools = new HashSet<string>(StringComparer.Ordinal);
 
@@ -168,6 +170,16 @@ If there are no real issues, reply exactly:
                 _ui.Thought(action.Thought);
             if (action.Final is not null)
             {
+                if (lastToolFailed && repairNudges < 2)
+                {
+                    repairNudges++;
+                    _ui.Warn("The last tool call failed; asking the model to fix it before finishing.");
+                    messages.Add(new ChatMessage(
+                        "user",
+                        "The last tool call failed. Do not finish yet: diagnose the error, fix the cause, and re-run or verify the fix. If it cannot be fixed, explain exactly why in the final answer."));
+                    continue;
+                }
+
                 var missingEvidence = MissingEvidence(action.Final, successfulTools);
                 if (missingEvidence is not null && evidenceNudges < 2)
                 {
@@ -252,6 +264,7 @@ If there are no real issues, reply exactly:
             _audit?.Record(action.Tool, action.Args, observation, decision, reason);
             _ui.Observation(observation);
             toolCalls++;
+            lastToolFailed = observation.StartsWith("ERROR", StringComparison.Ordinal);
             if (!observation.StartsWith("ERROR", StringComparison.Ordinal) &&
                 !observation.StartsWith("DENIED", StringComparison.Ordinal) &&
                 !observation.StartsWith("BLOCKED", StringComparison.Ordinal))
