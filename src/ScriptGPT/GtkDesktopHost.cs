@@ -116,6 +116,7 @@ public static class GtkDesktopHost
     private static bool _busy;
     private static CancellationTokenSource? _voiceCancellation;
     private static IntPtr _liveLabel;
+    private static IntPtr _typingLabel;
     private static IntPtr _contextLabel;
     private static readonly StringBuilder LiveBuffer = new();
     private static readonly object LiveLock = new();
@@ -252,7 +253,8 @@ public static class GtkDesktopHost
         AddClass(header, "header");
         gtk_box_pack_start(main, header, false, false, 0);
         _headerTitle = Label("<b>New chat</b>", "header-title", selectable: false);
-        gtk_box_pack_start(header, _headerTitle, false, false, 0);
+        gtk_box_pack_start(header, _headerTitle, true, true, 0);
+        gtk_widget_set_halign(_headerTitle, 3);
 
         var headerRight = gtk_box_new(0, 8);
         gtk_box_pack_end(header, headerRight, false, false, 0);
@@ -382,7 +384,15 @@ public static class GtkDesktopHost
                 "chat-preview",
                 selectable: false);
             gtk_label_set_ellipsize(preview, 3);
-            gtk_box_pack_start(box, title, false, false, 0);
+            var top = gtk_box_new(0, 4);
+            gtk_box_pack_start(top, title, true, true, 0);
+            gtk_box_pack_end(
+                top,
+                Label(Escape(FormatChatTime(chat.UpdatedAt)), "chat-time", selectable: false),
+                false,
+                false,
+                0);
+            gtk_box_pack_start(box, top, false, false, 0);
             gtk_box_pack_start(box, preview, false, false, 0);
             gtk_box_pack_start(row, box, true, true, 0);
             gtk_container_add(item, row);
@@ -399,6 +409,16 @@ public static class GtkDesktopHost
         if (last is null)
             return "No messages yet";
         return last.Text.Replace("\r", " ").Replace("\n", " ").Trim();
+    }
+
+    private static string FormatChatTime(string iso)
+    {
+        if (!DateTimeOffset.TryParse(iso, out var when))
+            return "";
+        var local = when.LocalDateTime;
+        return local.Date == DateTime.Today
+            ? local.ToString("h:mm tt")
+            : local.ToString("MMM d");
     }
 
     private static void UpdateHeader()
@@ -495,10 +515,10 @@ public static class GtkDesktopHost
         switch (role)
         {
             case "user":
-                AddBubble("user", Escape(text), alignEnd: true, avatar: false);
+                AddBubble("user", Escape(text), alignEnd: true);
                 break;
             case "assistant":
-                AddBubble("assistant", MarkdownToPango(text), alignEnd: false, avatar: true);
+                AddBubble("assistant", MarkdownToPango(text), alignEnd: false);
                 break;
             case "tool":
                 RenderTool(text);
@@ -575,7 +595,7 @@ public static class GtkDesktopHost
         gtk_entry_set_text(_entry, "");
         var history = BuildHistory();
         Persist("user", text);
-        AddChat("user", Escape(text), alignEnd: true);
+        AddBubble("user", Escape(text), alignEnd: true);
         RebuildChatList();
 
         var cancellation = new CancellationTokenSource();
@@ -636,9 +656,11 @@ public static class GtkDesktopHost
         {
             gtk_widget_show(_spinner);
             gtk_spinner_start(_spinner);
+            ShowTyping();
         }
         else
         {
+            HideTyping();
             ClearLive();
             gtk_spinner_stop(_spinner);
             gtk_widget_hide(_spinner);
@@ -667,16 +689,9 @@ public static class GtkDesktopHost
         ScrollToBottom();
     }
 
-    private static void AddBubble(string cssClass, string markup, bool alignEnd, bool avatar)
+    private static void AddBubble(string cssClass, string markup, bool alignEnd)
     {
         var row = gtk_box_new(0, 7);
-        if (avatar)
-        {
-            var badge = Label("◆", "assistant-avatar", selectable: false);
-            gtk_widget_set_valign(badge, 1);
-            gtk_box_pack_start(row, badge, false, false, 0);
-        }
-
         var label = gtk_label_new(null);
         gtk_label_set_markup(label, markup);
         gtk_label_set_line_wrap(label, 1);
@@ -1112,9 +1127,29 @@ public static class GtkDesktopHost
         }
     }
 
-    private static void ClearLive()
+    private static void ShowTyping()
     {
-        lock (LiveLock)
+        if (_typingLabel != IntPtr.Zero || _liveLabel != IntPtr.Zero)
+            return;
+        _typingLabel = Label("<i>•••</i>", "typing", selectable: false);
+        gtk_widget_set_halign(_typingLabel, 1);
+        gtk_box_pack_start(_chatBox, _typingLabel, false, true, 0);
+        gtk_widget_show(_typingLabel);
+        ChatWidgets.Add(_typingLabel);
+        ScrollToBottom();
+    }
+
+    private static void HideTyping()
+    {
+        if (_typingLabel == IntPtr.Zero)
+            return;
+        gtk_widget_destroy(_typingLabel);
+        ChatWidgets.Remove(_typingLabel);
+        _typingLabel = IntPtr.Zero;
+    }
+
+    private static void ClearLive()
+    {        lock (LiveLock)
         {
             LiveBuffer.Clear();
             _liveGeneration++;
@@ -1133,6 +1168,7 @@ public static class GtkDesktopHost
             if (generation != _liveGeneration)
                 return;
         }
+        HideTyping();
         if (_liveLabel == IntPtr.Zero)
         {
             _liveLabel = gtk_label_new(null);
@@ -1712,6 +1748,51 @@ button {
 button:hover {
   background-color: rgba(39, 67, 61, 0.9);
   border-color: rgba(103, 220, 184, 0.45);
+}
+
+/* Messages-style conversation details. */
+.user {
+  background-color: #0a84ff;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0));
+  color: #ffffff;
+  border: none;
+  border-radius: 18px 18px 5px 18px;
+  box-shadow: 0 4px 14px rgba(10,132,255,0.20);
+}
+.assistant {
+  background-color: #26262a;
+  background-image: none;
+  color: #f2f2f7;
+  border: none;
+  border-radius: 18px 18px 18px 5px;
+  box-shadow: none;
+}
+.chat-item-active {
+  background-color: #0a84ff;
+  background-image: none;
+  border: none;
+}
+.chat-time { color: #8e8e93; font-size: 9px; }
+.chat-item-active .chat-time { color: rgba(255,255,255,0.75); }
+.typing {
+  background-color: #26262a;
+  color: #8e8e93;
+  border-radius: 18px;
+  padding: 7px 14px;
+}
+.header-title { font-size: 14px; }
+entry { border-radius: 20px; padding: 7px 14px; }
+.send {
+  background-color: #0a84ff;
+  background-image: none;
+  border-radius: 18px;
+  color: #ffffff;
+}
+.send:hover { background-color: #409cff; background-image: none; }
+.stop {
+  background-color: #2c2c2e;
+  color: #ff453a;
+  border-radius: 18px;
 }
 """;
 
