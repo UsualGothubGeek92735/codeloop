@@ -939,24 +939,37 @@ public static class GtkDesktopHost
         {
             try
             {
-                Voice.RunSession(
-                    _config,
+                Voice.RunSession(                    _config,
                     message => Post(() => AddChat("thought", Escape(message))),
                     prompt =>
                     {
-                        var session = new DesktopSession(_config, _workdir, _assumeYes);
-                        var agentUi = new GtkAgentUi();
-                        var agent = session.CreateAgent(agentUi);
-                        var answer = agent.Run(prompt);
-                        Post(() =>
+                        Post(() => gtk_label_set_markup(_voiceLabel, "<b>Voice chat</b> · working…"));
+                        try
                         {
-                            Persist("assistant", answer);
-                            AddChat("assistant", MarkdownToPango(answer));
-                            RebuildChatList();
-                        });
-                        return answer;
+                            var session = new DesktopSession(_config, _workdir, _assumeYes);
+                            var agentUi = new GtkAgentUi();
+                            var agent = session.CreateAgent(agentUi);
+                            var answer = agent.Run(prompt, cancellation: token);
+                            Post(() =>
+                            {
+                                Persist("assistant", answer);
+                                AddChat("assistant", MarkdownToPango(answer));
+                                RebuildChatList();
+                            });
+                            return answer;
+                        }
+                        finally
+                        {
+                            Post(() => gtk_label_set_markup(
+                                _voiceLabel,
+                                $"<b>Voice chat</b> listening for \"{Escape(_config.WakeWord)}\""));
+                        }
                     },
                     token);
+            }
+            catch (OperationCanceledException)
+            {
+                // The user ended voice chat with the X.
             }
             finally
             {
@@ -1122,6 +1135,22 @@ public static class GtkDesktopHost
 
         public bool Confirm(string question)
         {
+            if (_voiceCancellation is { IsCancellationRequested: false })
+            {
+                var backends = Voice.Detect(_config);
+                if (backends.ReadyForChat && backends.Speaker is not null)
+                {
+                    Voice.Speak("Approval needed. " + question + " Say yes or no.", _config, backends);
+                    var heard = (Voice.Listen(_config, backends, 5) ?? "").Trim().ToLowerInvariant();
+                    if (heard.Contains("yes") || heard.Contains("yeah") || heard.Contains("approve") ||
+                        heard.Contains("go ahead") || heard.Contains("okay"))
+                        return true;
+                    if (heard.Contains("no") || heard.Contains("nope") || heard.Contains("deny") ||
+                        heard.Contains("cancel") || heard.Contains("stop"))
+                        return false;
+                }
+            }
+
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             Post(() => completion.TrySetResult(ShowConfirm(question)));
             return completion.Task.Wait(TimeSpan.FromMinutes(5)) && completion.Task.Result;
