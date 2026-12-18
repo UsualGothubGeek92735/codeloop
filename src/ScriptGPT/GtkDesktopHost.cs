@@ -855,6 +855,16 @@ public static class GtkDesktopHost
     private static int HandleKeyPress(IntPtr widget, IntPtr eventKey, IntPtr data)
     {
         var key = Marshal.PtrToStructure<GdkEventKey>(eventKey);
+        if (key.Keyval is 0xFF0D or 0xFF8D && !_busy)
+        {
+            if (gtk_widget_has_focus(_entry) != 0 || gtk_widget_has_focus(_searchEntry) != 0)
+                return 0;
+            var pending = Marshal.PtrToStringUTF8(gtk_entry_get_text(_entry)) ?? "";
+            if (pending.Trim().Length == 0)
+                return 0;
+            SendMessage();
+            return 1;
+        }
         if (key.Keyval == 0xFF1B)
         {
             gtk_entry_set_text(_searchEntry, "");
@@ -1928,6 +1938,7 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
     [DllImport(Gtk)] private static extern void gtk_widget_set_halign(IntPtr widget, int align);
     [DllImport(Gtk)] private static extern void gtk_widget_set_valign(IntPtr widget, int align);
     [DllImport(Gtk)] private static extern void gtk_widget_grab_focus(IntPtr widget);
+    [DllImport(Gtk)] private static extern int gtk_widget_has_focus(IntPtr widget);
     [DllImport(Gtk)] private static extern void gtk_widget_get_allocation(IntPtr widget, out GdkRectangle allocation);
     [DllImport(Gtk)] private static extern IntPtr gtk_widget_get_name(IntPtr widget);
     [DllImport(Gtk)] private static extern IntPtr gtk_container_get_children(IntPtr container);
