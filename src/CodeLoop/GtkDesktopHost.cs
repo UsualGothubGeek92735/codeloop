@@ -111,6 +111,7 @@ public static class GtkDesktopHost
     private static List<ChatSession> _chats = new();
     private static ChatSession? _currentChat;
     private static string _workdir = ".";
+    private static string? _glassBackdrop;
     private static bool _assumeYes;
     private static bool _busy;
     private static CancellationTokenSource? _voiceCancellation;
@@ -133,6 +134,7 @@ public static class GtkDesktopHost
             _config = config;
             _workdir = Path.GetFullPath(workdir);
             _assumeYes = assumeYes;
+            _glassBackdrop = config.LiquidGlass ? PrepareGlassBackdrop() : null;
 
             _chats = ChatStore.LoadAll().ToList();
             if (_chats.Count == 0)
@@ -1343,6 +1345,70 @@ public static class GtkDesktopHost
             g_list_free(children);
     }
 
+    private static string? PrepareGlassBackdrop()
+    {
+        try
+        {
+            var wallpaper = FindWallpaper();
+            if (wallpaper is null || !File.Exists(wallpaper))
+                return null;
+            var target = Path.Combine(ConfigStore.ConfigDir, "glass-backdrop.png");
+            Directory.CreateDirectory(ConfigStore.ConfigDir);
+            if (!File.Exists(target) ||
+                File.GetLastWriteTimeUtc(target) < File.GetLastWriteTimeUtc(wallpaper))
+            {
+                var ffmpeg = Exec.FindOnPath("ffmpeg");
+                if (ffmpeg is null)
+                    return null;
+                var result = Exec.Capture(
+                    ffmpeg,
+                    new[]
+                    {
+                        "-y", "-i", wallpaper,
+                        "-vf",
+                        "scale=400:225:force_original_aspect_ratio=increase,crop=400:225," +
+                        "boxblur=10:3,scale=1600:900:flags=bilinear,eq=brightness=-0.35:saturation=1.25",
+                        "-frames:v", "1", target,
+                    },
+                    timeoutMs: 120_000);
+                if (result.Code != 0)
+                    return null;
+            }
+            return File.Exists(target) ? target : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? FindWallpaper()
+    {
+        try
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var directory = Path.Combine(home, ".config", "pcmanfm");
+            if (!Directory.Exists(directory))
+                return null;
+            foreach (var file in Directory.GetFiles(directory, "desktop-items-*.conf", SearchOption.AllDirectories))
+            {
+                foreach (var line in File.ReadLines(file))
+                {
+                    if (!line.StartsWith("wallpaper=", StringComparison.Ordinal))
+                        continue;
+                    var value = line["wallpaper=".Length..].Trim();
+                    if (value.Length > 0)
+                        return value;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore a missing or unreadable desktop config.
+        }
+        return null;
+    }
+
     private static void ApplyCss(bool glass)
     {
         const string baseCss = """
@@ -1652,7 +1718,6 @@ button:hover {
         var css = glass
             ? baseCss
             : baseCss + """
-
 /* Flat theme when Liquid glass is disabled in the companion. */
 window { background-image: none; background-color: #0f1217; }
 .sidebar { background-color: #191e25; background-image: none; box-shadow: none; border-right: 1px solid #404b59; }
@@ -1665,6 +1730,13 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
 .suggestion { background-color: #20262e; border: 1px solid #404b59; box-shadow: none; }
 .compose { background-color: #67dcb8; color: #0d251f; border: none; }
 """;
+
+        if (glass && _glassBackdrop is not null)
+        {
+            css += Environment.NewLine +
+                   "window { background-image: url(\"file://" + _glassBackdrop + "\"); background-repeat: no-repeat; }" +
+                   Environment.NewLine;
+        }
 
         var provider = gtk_css_provider_new();
         gtk_css_provider_load_from_data(provider, css, -1, IntPtr.Zero);
