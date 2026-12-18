@@ -177,6 +177,9 @@ public static class GtkDesktopHost
             gtk_widget_show_all(_window);
             gtk_window_maximize(_window);
             gtk_widget_hide(_spinner);
+            gtk_widget_hide(_activityScroll);
+            gtk_widget_hide(_voicePanel);
+            gtk_widget_hide(_typingButton);
             gtk_widget_grab_focus(_entry);
             if (Environment.GetEnvironmentVariable("SCRIPTGPT_GTK_DUMP") == "1")
                 g_timeout_add(1500, Fp(OnDump), IntPtr.Zero);
@@ -504,7 +507,8 @@ public static class GtkDesktopHost
         ActivityWidgets.Clear();
         _activityVisible = false;
         gtk_widget_hide(_activityScroll);
-        gtk_widget_set_sensitive(_typingButton, 0);
+        if (_typingButton != IntPtr.Zero)
+            gtk_widget_hide(_typingButton);
         _liveLabel = IntPtr.Zero;
         lock (LiveLock)
         {
@@ -802,6 +806,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_activityBox, expander, false, false, 0);
         gtk_widget_show_all(expander);
         ActivityWidgets.Add(expander);
+        gtk_widget_show(_typingButton);
         gtk_widget_set_sensitive(_typingButton, 1);
     }
 
@@ -1249,6 +1254,7 @@ public static class GtkDesktopHost
     {
         _typingActive = true;
         _typingFrame = 0;
+        gtk_widget_show(_typingButton);
         gtk_widget_set_sensitive(_typingButton, 1);
         if (_typingTimer == 0)
             _typingTimer = g_timeout_add(350, Fp(OnTypingTick), IntPtr.Zero);
@@ -1264,7 +1270,15 @@ public static class GtkDesktopHost
         }
         if (_typingLabel != IntPtr.Zero)
             gtk_label_set_markup(_typingLabel, "<i>•••</i>");
-        gtk_widget_set_sensitive(_typingButton, ActivityWidgets.Count > 0 ? 1 : 0);
+        if (ActivityWidgets.Count == 0)
+        {
+            gtk_widget_hide(_typingButton);
+        }
+        else
+        {
+            gtk_widget_show(_typingButton);
+            gtk_widget_set_sensitive(_typingButton, 1);
+        }
     }
 
     private static void ToggleActivity()
@@ -1296,6 +1310,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_activityBox, label, false, false, 0);
         gtk_widget_show(label);
         ActivityWidgets.Add(label);
+        gtk_widget_show(_typingButton);
         gtk_widget_set_sensitive(_typingButton, 1);
     }
 
@@ -1940,15 +1955,15 @@ entry { border-radius: 20px; padding: 7px 14px; }
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .typing-toggle {
-  background: transparent;
+  background-color: rgba(103, 220, 184, 0.10);
   background-image: none;
-  border: none;
+  border: 1px solid rgba(103, 220, 184, 0.25);
   box-shadow: none;
-  padding: 1px 9px;
+  padding: 0 10px;
   border-radius: 999px;
 }
-.typing-toggle:hover { background-color: rgba(255, 255, 255, 0.06); }
-.typing-dots { color: #8e8e93; font-size: 12px; }
+.typing-toggle:hover { background-color: rgba(103, 220, 184, 0.20); }
+.typing-dots { color: #67dcb8; font-size: 16px; }
 """;
 
         var css = glass
