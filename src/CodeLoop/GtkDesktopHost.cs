@@ -18,6 +18,14 @@ public static class GtkDesktopHost
 
     private delegate void WidgetCallback(IntPtr widget, IntPtr data);
     private delegate int IdleCallback(IntPtr data);
+    private delegate int TimeoutCallback(IntPtr data);
+
+    private static readonly TimeoutCallback OnDump = _ =>
+    {
+        DumpWidget(_window, 0);
+        gtk_main_quit();
+        return 0;
+    };
 
     private static Config _config = new();
 
@@ -143,6 +151,8 @@ public static class GtkDesktopHost
             gtk_window_maximize(_window);
             gtk_widget_hide(_spinner);
             gtk_widget_grab_focus(_entry);
+            if (Environment.GetEnvironmentVariable("CODELOOP_GTK_DUMP") == "1")
+                g_timeout_add(1500, Fp(OnDump), IntPtr.Zero);
             Preflight();
             gtk_main();
             return true;
@@ -167,11 +177,11 @@ public static class GtkDesktopHost
         g_signal_connect_data(_window, "key-press-event", Fp(OnKeyPress), IntPtr.Zero, IntPtr.Zero, 0);
         ApplyCss(_config.LiquidGlass);
 
-        var root = gtk_box_new(1, 0);
+        var root = gtk_box_new(0, 0);
         gtk_container_add(_window, root);
 
         // Sidebar -------------------------------------------------------
-        var sidebar = gtk_box_new(0, 8);
+        var sidebar = gtk_box_new(1, 8);
         gtk_widget_set_size_request(sidebar, 272, -1);
         AddClass(sidebar, "sidebar");
         gtk_box_pack_start(root, sidebar, false, false, 0);
@@ -206,7 +216,7 @@ public static class GtkDesktopHost
             0);
         gtk_box_pack_start(sidebar, gtk_separator_new(0), false, false, 6);
 
-        var brandRow = gtk_box_new(1, 6);
+        var brandRow = gtk_box_new(0, 6);
         gtk_box_pack_start(sidebar, brandRow, false, false, 2);
         gtk_box_pack_start(brandRow, Label("Chats", "section", selectable: false), true, true, 0);
         var compose = Button("＋", OnNewChat);
@@ -221,11 +231,11 @@ public static class GtkDesktopHost
         var listScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(listScrolled, 1, 1);
         AddClass(listScrolled, "chat-list");
-        _chatList = gtk_box_new(0, 3);
+        _chatList = gtk_box_new(1, 3);
         gtk_container_add(listScrolled, _chatList);
         gtk_box_pack_start(sidebar, listScrolled, true, true, 0);
 
-        var footer = gtk_box_new(0, 4);
+        var footer = gtk_box_new(1, 4);
         AddFooterRow(footer, Button("Permissions", OnPermissions), Button("Audit", OnAudit));
         AddFooterRow(footer, Button("SSH", OnSsh), Button("Manage", OnManage));
         AddFooterRow(footer, Button("Voice", OnVoice), Button("Export", OnExport));
@@ -233,16 +243,16 @@ public static class GtkDesktopHost
         gtk_box_pack_end(sidebar, footer, false, false, 0);
 
         // Main ----------------------------------------------------------
-        var main = gtk_box_new(0, 0);
+        var main = gtk_box_new(1, 0);
         gtk_box_pack_start(root, main, true, true, 0);
 
-        var header = gtk_box_new(1, 10);
+        var header = gtk_box_new(0, 10);
         AddClass(header, "header");
         gtk_box_pack_start(main, header, false, false, 0);
         _headerTitle = Label("<b>New chat</b>", "header-title", selectable: false);
         gtk_box_pack_start(header, _headerTitle, false, false, 0);
 
-        var headerRight = gtk_box_new(1, 8);
+        var headerRight = gtk_box_new(0, 8);
         gtk_box_pack_end(header, headerRight, false, false, 0);
         _contextLabel = Label("", "context", selectable: false);
         gtk_box_pack_start(headerRight, _contextLabel, false, false, 0);
@@ -255,7 +265,7 @@ public static class GtkDesktopHost
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
         AddClass(_chatScrolled, "chat-area");
-        _chatBox = gtk_box_new(0, 5);
+        _chatBox = gtk_box_new(1, 5);
         gtk_widget_set_margin_start(_chatBox, 32);
         gtk_widget_set_margin_end(_chatBox, 32);
         gtk_widget_set_margin_top(_chatBox, 18);
@@ -264,7 +274,7 @@ public static class GtkDesktopHost
         gtk_container_add(_chatScrolled, _chatBox);
         gtk_box_pack_start(main, _chatScrolled, true, true, 0);
 
-        var composer = gtk_box_new(1, 8);
+        var composer = gtk_box_new(0, 8);
         AddClass(composer, "composer");
         _entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(_entry, "Message CodeLoop…");
@@ -286,7 +296,7 @@ public static class GtkDesktopHost
 
     private static void AddFooterRow(IntPtr footer, params IntPtr[] buttons)
     {
-        var row = gtk_box_new(1, 4);
+        var row = gtk_box_new(0, 4);
         foreach (var button in buttons)
         {
             AddClass(button, "footer-button");
@@ -356,11 +366,11 @@ public static class GtkDesktopHost
             if (ReferenceEquals(chat, _currentChat))
                 AddClass(item, "chat-item-active");
 
-            var row = gtk_box_new(1, 7);
+            var row = gtk_box_new(0, 7);
             var avatar = Label("◆", "chat-avatar", selectable: false);
             gtk_widget_set_valign(avatar, 1);
             gtk_box_pack_start(row, avatar, false, false, 0);
-            var box = gtk_box_new(0, 1);
+            var box = gtk_box_new(1, 1);
             var title = Label(
                 "<b>" + Escape(Trim(chat.Title, 26)) + "</b>",
                 "chat-title",
@@ -424,7 +434,7 @@ public static class GtkDesktopHost
 
     private static void AddWelcome()
     {
-        var box = gtk_box_new(0, 8);
+        var box = gtk_box_new(1, 8);
         gtk_widget_set_halign(box, 3);
         gtk_widget_set_valign(box, 3);
         gtk_widget_set_margin_top(box, 24);
@@ -446,7 +456,7 @@ public static class GtkDesktopHost
 
         for (var rowIndex = 0; rowIndex < 2; rowIndex++)
         {
-            var row = gtk_box_new(1, 8);
+            var row = gtk_box_new(0, 8);
             gtk_widget_set_halign(row, 3);
             for (var column = 0; column < 2; column++)
             {
@@ -657,7 +667,7 @@ public static class GtkDesktopHost
 
     private static void AddBubble(string cssClass, string markup, bool alignEnd, bool avatar)
     {
-        var row = gtk_box_new(1, 7);
+        var row = gtk_box_new(0, 7);
         if (avatar)
         {
             var badge = Label("◆", "assistant-avatar", selectable: false);
@@ -1312,6 +1322,27 @@ public static class GtkDesktopHost
 
     private static IntPtr Fp(Delegate callback) => Marshal.GetFunctionPointerForDelegate(callback);
 
+    private static void DumpWidget(IntPtr widget, int depth)
+    {
+        gtk_widget_get_allocation(widget, out var rect);
+        var name = Marshal.PtrToStringUTF8(gtk_widget_get_name(widget)) ?? "?";
+        Console.Error.WriteLine(
+            $"{new string(' ', depth * 2)}{name} x={rect.X} y={rect.Y} w={rect.Width} h={rect.Height}");
+        if (g_type_check_instance_is_a(widget, gtk_container_get_type()) == 0)
+            return;
+        var children = gtk_container_get_children(widget);
+        var node = children;
+        while (node != IntPtr.Zero)
+        {
+            var child = Marshal.ReadIntPtr(node);
+            var next = Marshal.ReadIntPtr(node, IntPtr.Size);
+            DumpWidget(child, depth + 1);
+            node = next;
+        }
+        if (children != IntPtr.Zero)
+            g_list_free(children);
+    }
+
     private static void ApplyCss(bool glass)
     {
         const string baseCss = """
@@ -1641,6 +1672,15 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct GdkRectangle
+    {
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct GdkEventKey
     {
         public int Type;
@@ -1735,6 +1775,10 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
     [DllImport(Gtk)] private static extern void gtk_widget_set_halign(IntPtr widget, int align);
     [DllImport(Gtk)] private static extern void gtk_widget_set_valign(IntPtr widget, int align);
     [DllImport(Gtk)] private static extern void gtk_widget_grab_focus(IntPtr widget);
+    [DllImport(Gtk)] private static extern void gtk_widget_get_allocation(IntPtr widget, out GdkRectangle allocation);
+    [DllImport(Gtk)] private static extern IntPtr gtk_widget_get_name(IntPtr widget);
+    [DllImport(Gtk)] private static extern IntPtr gtk_container_get_children(IntPtr container);
+    [DllImport(Gtk)] private static extern ulong gtk_container_get_type();
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_start(IntPtr widget, int margin);
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_end(IntPtr widget, int margin);
     [DllImport(Gtk)] private static extern void gtk_widget_set_margin_top(IntPtr widget, int margin);
@@ -1751,5 +1795,10 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
         IntPtr destroyData,
         int connectFlags);
 
+    [DllImport(GObject)]
+    private static extern int g_type_check_instance_is_a(IntPtr instance, ulong ifaceType);
+
     [DllImport(Glib)] private static extern uint g_idle_add(IntPtr function, IntPtr data);
+    [DllImport(Glib)] private static extern uint g_timeout_add(uint interval, IntPtr function, IntPtr data);
+    [DllImport(Glib)] private static extern void g_list_free(IntPtr list);
 }

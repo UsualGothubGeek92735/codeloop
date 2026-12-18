@@ -39,6 +39,9 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Desktop app** - `codeloop --desktop` opens a native GTK chat window on Linux (sidebar,
   transcript, composer, approval dialogs) - no browser and no terminal. The launcher checks
   Ollama and the model first, then opens the AI app.
+- **AI cursor and desktop control** - a session-coloured cursor marks the AI's actions in the
+  app and in the automation browser, and the agent can inspect the screen and move, click,
+  type or press keys on X11 desktops (Wayland blocks global input injection).
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
 - **Self-installing** - on first launch CodeLoop creates its launchers/desktop entry and
   installs the embedded VS Code extension when VS Code is present, with no extra commands.
@@ -237,6 +240,7 @@ agent engine as the terminal app.
 | `web_search`, `web_fetch` | Search the web and read pages |
 | `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a browser |
 | `serial_list`, `serial_send` | Talk to hardware over serial |
+| `screen_info`, `screen_move`, `screen_click`, `screen_type`, `screen_key` | Inspect and control the desktop pointer/keyboard (X11) |
 
 ## SSH setup
 
