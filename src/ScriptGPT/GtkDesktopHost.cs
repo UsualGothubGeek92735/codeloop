@@ -222,9 +222,6 @@ public static class GtkDesktopHost
         var brandRow = gtk_box_new(0, 6);
         gtk_box_pack_start(sidebar, brandRow, false, false, 2);
         gtk_box_pack_start(brandRow, Label("Chats", "section", selectable: false), true, true, 0);
-        var compose = Button("＋", OnNewChat);
-        AddClass(compose, "compose");
-        gtk_box_pack_end(brandRow, compose, false, false, 0);
 
         _searchEntry = gtk_search_entry_new();
         gtk_entry_set_placeholder_text(_searchEntry, "Search chats");
@@ -265,6 +262,9 @@ public static class GtkDesktopHost
         gtk_box_pack_start(headerRight, _spinner, false, false, 0);
         _statusLabel = Label("Ready", "status", selectable: false);
         gtk_box_pack_start(headerRight, _statusLabel, false, false, 0);
+        var compose = Button("＋", OnNewChat);
+        AddClass(compose, "compose");
+        gtk_box_pack_start(headerRight, compose, false, false, 0);
 
         _chatScrolled = gtk_scrolled_window_new(IntPtr.Zero, IntPtr.Zero);
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
