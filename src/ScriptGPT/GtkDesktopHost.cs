@@ -1382,30 +1382,16 @@ public static class GtkDesktopHost
     {
         try
         {
-            var wallpaper = FindWallpaper();
-            if (wallpaper is null || !File.Exists(wallpaper))
+            var assembly = typeof(GtkDesktopHost).Assembly;
+            using var resource = assembly.GetManifestResourceStream("ScriptGPT.glass-aurora.png");
+            if (resource is null)
                 return null;
-            var target = Path.Combine(ConfigStore.ConfigDir, "glass-backdrop.png");
+            var target = Path.Combine(ConfigStore.ConfigDir, "glass-aurora.png");
             Directory.CreateDirectory(ConfigStore.ConfigDir);
-            if (!File.Exists(target) ||
-                File.GetLastWriteTimeUtc(target) < File.GetLastWriteTimeUtc(wallpaper))
+            if (!File.Exists(target) || new FileInfo(target).Length != resource.Length)
             {
-                var ffmpeg = Exec.FindOnPath("ffmpeg");
-                if (ffmpeg is null)
-                    return null;
-                var result = Exec.Capture(
-                    ffmpeg,
-                    new[]
-                    {
-                        "-y", "-i", wallpaper,
-                        "-vf",
-                        "scale=400:225:force_original_aspect_ratio=increase,crop=400:225," +
-                        "boxblur=10:3,scale=1600:900:flags=bilinear,eq=brightness=-0.35:saturation=1.25",
-                        "-frames:v", "1", target,
-                    },
-                    timeoutMs: 120_000);
-                if (result.Code != 0)
-                    return null;
+                using var file = File.Create(target);
+                resource.CopyTo(file);
             }
             return File.Exists(target) ? target : null;
         }
@@ -1413,33 +1399,6 @@ public static class GtkDesktopHost
         {
             return null;
         }
-    }
-
-    private static string? FindWallpaper()
-    {
-        try
-        {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var directory = Path.Combine(home, ".config", "pcmanfm");
-            if (!Directory.Exists(directory))
-                return null;
-            foreach (var file in Directory.GetFiles(directory, "desktop-items-*.conf", SearchOption.AllDirectories))
-            {
-                foreach (var line in File.ReadLines(file))
-                {
-                    if (!line.StartsWith("wallpaper=", StringComparison.Ordinal))
-                        continue;
-                    var value = line["wallpaper=".Length..].Trim();
-                    if (value.Length > 0)
-                        return value;
-                }
-            }
-        }
-        catch
-        {
-            // Ignore a missing or unreadable desktop config.
-        }
-        return null;
     }
 
     private static void ApplyCss(bool glass)
