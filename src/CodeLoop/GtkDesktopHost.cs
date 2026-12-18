@@ -140,6 +140,7 @@ public static class GtkDesktopHost
             UpdateHeader();
             RebuildChatList();
             gtk_widget_show_all(_window);
+            gtk_window_maximize(_window);
             gtk_widget_hide(_spinner);
             gtk_widget_grab_focus(_entry);
             Preflight();
@@ -255,8 +256,8 @@ public static class GtkDesktopHost
         gtk_scrolled_window_set_policy(_chatScrolled, 1, 1);
         AddClass(_chatScrolled, "chat-area");
         _chatBox = gtk_box_new(0, 5);
-        gtk_widget_set_margin_start(_chatBox, 70);
-        gtk_widget_set_margin_end(_chatBox, 70);
+        gtk_widget_set_margin_start(_chatBox, 32);
+        gtk_widget_set_margin_end(_chatBox, 32);
         gtk_widget_set_margin_top(_chatBox, 18);
         gtk_widget_set_margin_bottom(_chatBox, 18);
         AddClass(_chatBox, "chat-area");
@@ -267,7 +268,7 @@ public static class GtkDesktopHost
         AddClass(composer, "composer");
         _entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(_entry, "Message CodeLoop…");
-        gtk_widget_set_margin_start(_entry, 60);
+        gtk_widget_set_margin_start(_entry, 28);
         g_signal_connect_data(_entry, "activate", Fp(OnSend), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_box_pack_start(composer, _entry, true, true, 0);
         _sendButton = Button("↑", OnSend);
@@ -276,7 +277,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(composer, _sendButton, false, false, 0);
         _stopButton = Button("■", OnStop);
         gtk_widget_set_size_request(_stopButton, 38, 36);
-        gtk_widget_set_margin_end(_stopButton, 60);
+        gtk_widget_set_margin_end(_stopButton, 28);
         gtk_widget_set_sensitive(_stopButton, 0);
         AddClass(_stopButton, "stop");
         gtk_box_pack_start(composer, _stopButton, false, false, 0);
@@ -1665,6 +1666,7 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
     [DllImport(Gtk)] private static extern void gtk_window_set_default_size(IntPtr window, int width, int height);
     [DllImport(Gtk)] private static extern void gtk_window_set_icon_name(IntPtr window, string name);
     [DllImport(Gtk)] private static extern void gtk_window_set_position(IntPtr window, int position);
+    [DllImport(Gtk)] private static extern void gtk_window_maximize(IntPtr window);
     [DllImport(Gtk)] private static extern void gtk_window_set_modal(IntPtr window, int modal);
     [DllImport(Gtk)] private static extern void gtk_window_set_transient_for(IntPtr window, IntPtr parent);
 
