@@ -11,21 +11,21 @@ let statusBar;
 
 function activate(context) {
     jobsProvider = new JobsProvider();
-    vscode.window.registerTreeDataProvider('codeloop.jobsView', jobsProvider);
+    vscode.window.registerTreeDataProvider('scriptgpt.jobsView', jobsProvider);
 
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-    statusBar.text = '$(hubot) CodeLoop';
-    statusBar.tooltip = 'Open the CodeLoop chat panel';
-    statusBar.command = 'codeloop.ask';
+    statusBar.text = '$(hubot) ScriptGPT';
+    statusBar.tooltip = 'Open the ScriptGPT chat panel';
+    statusBar.command = 'scriptgpt.ask';
     statusBar.show();
 
     context.subscriptions.push(
-        vscode.commands.registerCommand('codeloop.ask', () => openChat(context)),
-        vscode.commands.registerCommand('codeloop.terminal', openTerminal),
-        vscode.commands.registerCommand('codeloop.background', runBackground),
-        vscode.commands.registerCommand('codeloop.jobs', () => jobsProvider.refresh()),
-        vscode.commands.registerCommand('codeloop.jobs.open', openJob),
-        vscode.commands.registerCommand('codeloop.manage', managePermissions),
+        vscode.commands.registerCommand('scriptgpt.ask', () => openChat(context)),
+        vscode.commands.registerCommand('scriptgpt.terminal', openTerminal),
+        vscode.commands.registerCommand('scriptgpt.background', runBackground),
+        vscode.commands.registerCommand('scriptgpt.jobs', () => jobsProvider.refresh()),
+        vscode.commands.registerCommand('scriptgpt.jobs.open', openJob),
+        vscode.commands.registerCommand('scriptgpt.manage', managePermissions),
         statusBar
     );
 }
@@ -37,28 +37,28 @@ function deactivate() {
 }
 
 function configDir() {
-    if (process.env.CODELOOP_CONFIG_DIR) {
-        return process.env.CODELOOP_CONFIG_DIR;
+    if (process.env.SCRIPTGPT_CONFIG_DIR) {
+        return process.env.SCRIPTGPT_CONFIG_DIR;
     }
     if (process.platform === 'win32') {
-        return path.join(process.env.APPDATA || '', 'codeloop');
+        return path.join(process.env.APPDATA || '', 'scriptgpt');
     }
-    return path.join(os.homedir(), '.config', 'codeloop');
+    return path.join(os.homedir(), '.config', 'scriptgpt');
 }
 
 function executable() {
-    const configured = vscode.workspace.getConfiguration('codeloop').get('executable') || 'codeloop';
-    if (configured !== 'codeloop') {
+    const configured = vscode.workspace.getConfiguration('scriptgpt').get('executable') || 'scriptgpt';
+    if (configured !== 'scriptgpt') {
         return configured;
     }
     const local = process.platform === 'win32'
-        ? path.join(process.env.LOCALAPPDATA || '', 'CodeLoop', 'bin', 'codeloop.cmd')
-        : path.join(os.homedir(), '.local', 'bin', 'codeloop');
+        ? path.join(process.env.LOCALAPPDATA || '', 'ScriptGPT', 'bin', 'scriptgpt.cmd')
+        : path.join(os.homedir(), '.local', 'bin', 'scriptgpt');
     return fs.existsSync(local) ? local : configured;
 }
 
 function workdir() {
-    const configured = vscode.workspace.getConfiguration('codeloop').get('workdir');
+    const configured = vscode.workspace.getConfiguration('scriptgpt').get('workdir');
     if (configured) {
         return configured;
     }
@@ -66,7 +66,7 @@ function workdir() {
     return folder ? folder.uri.fsPath : os.homedir();
 }
 
-function spawnCodeLoop(args) {
+function spawnScriptGPT(args) {
     return spawn(executable(), args, {
         cwd: workdir(),
         env: process.env,
@@ -81,7 +81,7 @@ function stripAnsi(text) {
 }
 
 function openTerminal() {
-    const terminal = vscode.window.createTerminal({ name: 'CodeLoop', cwd: workdir() });
+    const terminal = vscode.window.createTerminal({ name: 'ScriptGPT', cwd: workdir() });
     terminal.show();
     terminal.sendText(executable());
 }
@@ -94,32 +94,32 @@ function runBackground() {
         if (!task) {
             return;
         }
-        const child = spawnCodeLoop(['bg', '--workdir', workdir(), task]);
+        const child = spawnScriptGPT(['bg', '--workdir', workdir(), task]);
         let output = '';
         child.stdout.on('data', (data) => (output += data));
         child.stderr.on('data', (data) => (output += data));
         child.on('error', (error) => {
-            vscode.window.showErrorMessage('CodeLoop could not start: ' + error.message);
+            vscode.window.showErrorMessage('ScriptGPT could not start: ' + error.message);
         });
         child.on('close', (code) => {
             jobsProvider.refresh();
             if (code === 0) {
-                vscode.window.showInformationMessage('CodeLoop background job started.');
+                vscode.window.showInformationMessage('ScriptGPT background job started.');
             } else {
-                vscode.window.showErrorMessage('CodeLoop failed: ' + stripAnsi(output).trim());
+                vscode.window.showErrorMessage('ScriptGPT failed: ' + stripAnsi(output).trim());
             }
         });
     });
 }
 
 function openJob(job) {
-    const terminal = vscode.window.createTerminal({ name: 'CodeLoop job ' + job.id, cwd: job.workdir || workdir() });
+    const terminal = vscode.window.createTerminal({ name: 'ScriptGPT job ' + job.id, cwd: job.workdir || workdir() });
     terminal.show();
     terminal.sendText(`${executable()} jobs ${job.id}`);
 }
 
 function managePermissions() {
-    const terminal = vscode.window.createTerminal({ name: 'CodeLoop permissions', cwd: workdir() });
+    const terminal = vscode.window.createTerminal({ name: 'ScriptGPT permissions', cwd: workdir() });
     terminal.show();
     terminal.sendText(`${executable()} manage`);
 }
@@ -130,8 +130,8 @@ function openChat(context) {
         return;
     }
     chatPanel = vscode.window.createWebviewPanel(
-        'codeloop.chat',
-        'CodeLoop',
+        'scriptgpt.chat',
+        'ScriptGPT',
         vscode.ViewColumn.One,
         { enableScripts: true, retainContextWhenHidden: true }
     );
@@ -167,7 +167,7 @@ function runTask(task) {
         post({ type: 'output', text: 'A task is already running. Stop it first.\n' });
         return;
     }
-    const autoApprove = vscode.workspace.getConfiguration('codeloop').get('autoApprove');
+    const autoApprove = vscode.workspace.getConfiguration('scriptgpt').get('autoApprove');
     const args = ['--workdir', workdir()];
     if (autoApprove) {
         args.push('--yes');
@@ -175,14 +175,14 @@ function runTask(task) {
     args.push(task);
 
     post({ type: 'start' });
-    const child = spawnCodeLoop(args);
+    const child = spawnScriptGPT(args);
     currentProcess = child;
     const forward = (data) => post({ type: 'output', text: stripAnsi(data.toString()) });
     child.stdout.on('data', forward);
     child.stderr.on('data', forward);
     child.on('error', (error) => {
         currentProcess = undefined;
-        post({ type: 'output', text: 'Failed to start CodeLoop: ' + error.message + '\n' });
+        post({ type: 'output', text: 'Failed to start ScriptGPT: ' + error.message + '\n' });
         post({ type: 'done', code: -1 });
     });
     child.on('close', (code) => {
@@ -221,12 +221,12 @@ class JobsProvider {
                 const item = new vscode.TreeItem(job.task || job.id, vscode.TreeItemCollapsibleState.None);
                 item.description = job.status;
                 item.tooltip = `${job.task}\nstatus: ${job.status}\nmodel: ${job.model}\nworkdir: ${job.workdir}`;
-                item.contextValue = 'codeloopJob';
+                item.contextValue = 'scriptgptJob';
                 item.iconPath = new vscode.ThemeIcon(
                     job.status === 'done' ? 'pass' : job.status === 'error' ? 'error' : 'sync~spin'
                 );
                 item.command = {
-                    command: 'codeloop.jobs.open',
+                    command: 'scriptgpt.jobs.open',
                     title: 'Open job',
                     arguments: [job],
                 };
@@ -293,14 +293,14 @@ function chatHtml(webview) {
 </style>
 </head>
 <body>
-  <header><h1>CodeLoop</h1><span>local AI agent · Ollama</span></header>
-  <pre id="log">Ready. Ask CodeLoop to build, fix, run or research something.</pre>
+  <header><h1>ScriptGPT</h1><span>local AI agent · Ollama</span></header>
+  <pre id="log">Ready. Ask ScriptGPT to build, fix, run or research something.</pre>
   <div class="composer">
-    <textarea id="input" rows="2" placeholder="Ask CodeLoop…"></textarea>
+    <textarea id="input" rows="2" placeholder="Ask ScriptGPT…"></textarea>
     <button id="send">Send</button>
     <button id="stop" class="secondary" disabled>Stop</button>
   </div>
-  <div class="hint">Enter sends · Shift+Enter adds a line · risky actions follow your CodeLoop permissions</div>
+  <div class="hint">Enter sends · Shift+Enter adds a line · risky actions follow your ScriptGPT permissions</div>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const log = document.getElementById('log');

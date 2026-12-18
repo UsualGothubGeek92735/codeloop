@@ -4,7 +4,7 @@ set -euo pipefail
 
 run_number="${1:-0.1.0}"
 tag="v${run_number}"
-repo_url="https://github.com/UsualGothubGeek92735/codeloop"
+repo_url="https://github.com/UsualGothubGeek92735/scriptgpt"
 
 previous_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 if [ -n "${previous_tag}" ]; then
@@ -24,7 +24,7 @@ if [ -z "${notes}" ]; then
 fi
 
 cat <<EOF
-## CodeLoop ${tag}
+## ScriptGPT ${tag}
 
 Local AI coding agent powered by Ollama.
 
@@ -36,11 +36,11 @@ ${notes}
 
 | Platform | Executable | Archive |
 |---|---|---|
-| Linux x86_64 | \`codeloop-linux-x86_64\` | \`codeloop-linux-x86_64.tar.gz\` |
-| Linux arm64 | \`codeloop-linux-arm64\` | \`codeloop-linux-arm64.tar.gz\` |
-| macOS arm64 | \`codeloop-macos-arm64\` | \`codeloop-macos-arm64.tar.gz\` |
-| Windows x86_64 | \`codeloop-windows-x86_64.exe\` | \`codeloop-windows-x86_64.zip\` |
-| Source code | | \`codeloop-source.tar.gz\` |
+| Linux x86_64 | \`scriptgpt-linux-x86_64\` | \`scriptgpt-linux-x86_64.tar.gz\` |
+| Linux arm64 | \`scriptgpt-linux-arm64\` | \`scriptgpt-linux-arm64.tar.gz\` |
+| macOS arm64 | \`scriptgpt-macos-arm64\` | \`scriptgpt-macos-arm64.tar.gz\` |
+| Windows x86_64 | \`scriptgpt-windows-x86_64.exe\` | \`scriptgpt-windows-x86_64.zip\` |
+| Source code | | \`scriptgpt-source.tar.gz\` |
 
 Each archive contains a single self-contained executable - no separate \`.dll\` files and no
 .NET install required. On macOS/Linux prefer the archive (it preserves the executable bit)
@@ -48,19 +48,19 @@ or run \`chmod +x\` on the bare executable after downloading.
 
 ### VS Code extension
 
-The CodeLoop extension is attached as a \`.vsix\` asset:
+The ScriptGPT extension is attached as a \`.vsix\` asset:
 
 \`\`\`bash
-code --install-extension codeloop-<version>.vsix
+code --install-extension scriptgpt-<version>.vsix
 \`\`\`
 
-It is also embedded in the app: \`codeloop install-extension\` (or \`codeloop setup\`) installs it
+It is also embedded in the app: \`scriptgpt install-extension\` (or \`scriptgpt setup\`) installs it
 automatically when VS Code is present.
 
 ### Upgrade
 
 \`\`\`bash
-codeloop manage    # Update, Repair/patch or Delete
+scriptgpt manage    # Update, Repair/patch or Delete
 \`\`\`
 
 ${compare:+Full diff: ${compare}}

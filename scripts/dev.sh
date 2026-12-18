@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run CodeLoop from source.
+# Run ScriptGPT from source.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,4 +15,4 @@ if [ -z "$DOTNET" ]; then
   fi
 fi
 
-exec "$DOTNET" run --project src/CodeLoop/CodeLoop.csproj -- "$@"
+exec "$DOTNET" run --project src/ScriptGPT/ScriptGPT.csproj -- "$@"

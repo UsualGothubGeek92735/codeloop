@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the CodeLoop test suite.
+# Run the ScriptGPT test suite.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,4 +15,4 @@ if [ -z "$DOTNET" ]; then
   fi
 fi
 
-exec "$DOTNET" run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj -c Release
+exec "$DOTNET" run --project tests/ScriptGPT.Tests/ScriptGPT.Tests.csproj -c Release

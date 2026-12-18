@@ -33,7 +33,7 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: Run tests
-        run: dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj -c Release
+        run: dotnet run --project tests/ScriptGPT.Tests/ScriptGPT.Tests.csproj -c Release
 
   extension:
     needs: [test, prepare]
@@ -52,7 +52,7 @@ jobs:
       - name: Upload extension
         uses: actions/upload-artifact@v7
         with:
-          name: codeloop-vscode-extension
+          name: scriptgpt-vscode-extension
           path: vscode-extension/*.vsix
 
   build:
@@ -62,13 +62,13 @@ jobs:
       matrix:
         include:
           - rid: linux-x64
-            asset: codeloop-linux-x86_64
+            asset: scriptgpt-linux-x86_64
           - rid: linux-arm64
-            asset: codeloop-linux-arm64
+            asset: scriptgpt-linux-arm64
           - rid: osx-arm64
-            asset: codeloop-macos-arm64
+            asset: scriptgpt-macos-arm64
           - rid: win-x64
-            asset: codeloop-windows-x86_64
+            asset: scriptgpt-windows-x86_64
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -79,18 +79,18 @@ jobs:
       - name: Download VS Code extension
         uses: actions/download-artifact@v8
         with:
-          name: codeloop-vscode-extension
+          name: scriptgpt-vscode-extension
           path: extension-artifact
 
       - name: Embed VS Code extension
         shell: bash
         run: |
-          mkdir -p src/CodeLoop/Resources
-          cp extension-artifact/*.vsix src/CodeLoop/Resources/codeloop.vsix
+          mkdir -p src/ScriptGPT/Resources
+          cp extension-artifact/*.vsix src/ScriptGPT/Resources/scriptgpt.vsix
 
       - name: Publish single-file executable
         run: >
-          dotnet publish src/CodeLoop/CodeLoop.csproj
+          dotnet publish src/ScriptGPT/ScriptGPT.csproj
           -c Release -r ${{ matrix.rid }} --self-contained true
           -p:Version=${{ needs.prepare.outputs.version }}
           -p:PublishSingleFile=true
@@ -102,16 +102,16 @@ jobs:
       - name: Collect executable and archive (Unix)
         if: ${{ !startsWith(matrix.rid, 'win') }}
         run: |
-          cp publish/codeloop "${{ matrix.asset }}"
+          cp publish/scriptgpt "${{ matrix.asset }}"
           chmod +x "${{ matrix.asset }}"
-          tar -czf "${{ matrix.asset }}.tar.gz" -C publish codeloop
+          tar -czf "${{ matrix.asset }}.tar.gz" -C publish scriptgpt
 
       - name: Collect executable and archive (Windows)
         if: startsWith(matrix.rid, 'win')
         run: |
-          cp publish/codeloop.exe "${{ matrix.asset }}.exe"
+          cp publish/scriptgpt.exe "${{ matrix.asset }}.exe"
           cd publish
-          zip -q -r "../${{ matrix.asset }}.zip" codeloop.exe
+          zip -q -r "../${{ matrix.asset }}.zip" scriptgpt.exe
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
@@ -139,21 +139,21 @@ jobs:
           merge-multiple: true
 
       - name: Create source archive
-        run: git archive --format=tar.gz -o codeloop-source.tar.gz HEAD
+        run: git archive --format=tar.gz -o scriptgpt-source.tar.gz HEAD
 
       - name: Generate release notes
         run: bash scripts/release-notes.sh "${{ needs.prepare.outputs.version }}" > release-notes.md
 
       - name: Show release files
-        run: ls -lh artifacts codeloop-source.tar.gz
+        run: ls -lh artifacts scriptgpt-source.tar.gz
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
-          name: CodeLoop v${{ needs.prepare.outputs.version }}
+          name: ScriptGPT v${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
           make_latest: true
           files: |
             artifacts/*
-            codeloop-source.tar.gz
+            scriptgpt-source.tar.gz

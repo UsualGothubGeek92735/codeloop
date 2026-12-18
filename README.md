@@ -1,8 +1,8 @@
-# CodeLoop
+# ScriptGPT
 
 A local AI agent for coding, computers, SSH and the web - powered by [Ollama](https://ollama.com), written in C#.
 
-CodeLoop runs on your machine, talks to a local Ollama model, and can actually do things:
+ScriptGPT runs on your machine, talks to a local Ollama model, and can actually do things:
 run commands, read and edit files, log into remote machines over SSH, copy files between
 computers, search the web, drive a browser, and talk to serial hardware. Before it sends you
 an answer it reviews its own draft, fixes the problems it finds, and repeats until the review
@@ -15,7 +15,7 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Local models via Ollama** - no cloud API keys required.
 - **Hardware-aware setup** - detects CPU, RAM, GPU/VRAM (NVIDIA, AMD, Apple Silicon) and picks
   the best Qwen2.5-Coder model that fits. Installs Ollama for you if it is missing.
-- **Automatic SSH setup** - `codeloop setup` creates `~/.ssh`, generates an Ed25519 key if you
+- **Automatic SSH setup** - `scriptgpt setup` creates `~/.ssh`, generates an Ed25519 key if you
   have none, writes a starter SSH config, loads the key into ssh-agent when possible, copies
   the public key to your clipboard, and can install it on a remote host.
 - **Coding tools** - read, write, edit, list and delete files; run shell commands; grep the codebase.
@@ -26,7 +26,7 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Error recovery** - failed tools feed the error and a repair hint back to the agent, and
   the self-review rejects answers that claim work which was never verified.
 - **Background jobs** - start a task that keeps running after the app closes, then inspect
-  its log and result later (`codeloop bg`, `codeloop jobs`).
+  its log and result later (`scriptgpt bg`, `scriptgpt jobs`).
 - **Editor integration** - files the AI writes open in VS Code (or another detected editor);
   setup offers to install VS Code when none is present.
 - **VS Code extension** - chat panel, terminal, background-jobs view and permission commands,
@@ -36,22 +36,22 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 - **Web** - DuckDuckGo search and readable web-page fetching.
 - **Browser automation** - open pages, click, type, wait, take screenshots, using your
   installed Chrome/Edge/Chromium through the DevTools protocol (no browser download).
-- **Desktop app** - `codeloop --desktop` opens a native GTK chat window on Linux (sidebar,
+- **Desktop app** - `scriptgpt --desktop` opens a native GTK chat window on Linux (sidebar,
   transcript, composer, approval dialogs) - no browser and no terminal. The launcher checks
   Ollama and the model first, then opens the AI app.
 - **AI cursor and desktop control** - a session-coloured cursor marks the AI's actions in the
   app and in the automation browser, and the agent can inspect the screen and move, click,
   type or press keys on X11 desktops (Wayland blocks global input injection).
 - **Hardware** - list serial ports and talk to Arduino/ESP32/Pico-style devices.
-- **Self-installing** - on first launch CodeLoop creates its launchers/desktop entry and
+- **Self-installing** - on first launch ScriptGPT creates its launchers/desktop entry and
   installs the embedded VS Code extension when VS Code is present, with no extra commands.
 - **Permission engine + companion app** - control exactly which tools may run, confirm risky
   actions, restrict folders and SSH hosts, or switch to read-only mode with the
-  [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion).
-- **App management** - update from source, repair launchers/shortcuts, or uninstall CodeLoop
-  from its own menu (`codeloop manage` or the desktop app's Manage panel).
+  [ScriptGPT Companion](https://github.com/UsualGothubGeek92735/scriptgpt-companion).
+- **App management** - update from source, repair launchers/shortcuts, or uninstall ScriptGPT
+  from its own menu (`scriptgpt manage` or the desktop app's Manage panel).
 - **Audit log** - every tool call is recorded with its decision and result preview.
-- **Project-aware** - reads `CODELOOP.md` or `AGENTS.md` from the working directory and follows it.
+- **Project-aware** - reads `SCRIPTGPT.md` or `AGENTS.md` from the working directory and follows it.
 - **Voice chat** - hands-free chat with a configurable wake word, using local speech-to-text
   and text-to-speech backends.
 - **Self-review loop** - a strict reviewer pass checks the final answer against the task and
@@ -63,28 +63,28 @@ It is a .NET app that ships as a self-contained executable for **Windows, macOS 
 
 ## Requirements
 
-- [Ollama](https://ollama.com) - `codeloop setup` installs it if missing
+- [Ollama](https://ollama.com) - `scriptgpt setup` installs it if missing
 - A model, for example `qwen2.5-coder:7b` - setup pulls the best one for your hardware
 - Chrome, Edge, Brave or Chromium for the desktop app window and browser automation
 - .NET 10 SDK only if you build from source
 
 ## Ollama
 
-CodeLoop uses a **local** Ollama server at `http://localhost:11434` and never sends model
-traffic to the cloud. If Ollama is installed but not running, CodeLoop starts it automatically
+ScriptGPT uses a **local** Ollama server at `http://localhost:11434` and never sends model
+traffic to the cloud. If Ollama is installed but not running, ScriptGPT starts it automatically
 when the app, desktop UI or a background job connects. If the configured model is missing it
 switches to an installed model.
 
 To keep Ollama available across reboots, enable its service
-(`sudo systemctl enable --now ollama` on Linux). CodeLoop cannot keep it online if Ollama is
+(`sudo systemctl enable --now ollama` on Linux). ScriptGPT cannot keep it online if Ollama is
 uninstalled or crashes.
 
 ## Startup checks
 
-Opening CodeLoop runs the safe setup steps automatically: repairs launchers and desktop
+Opening ScriptGPT runs the safe setup steps automatically: repairs launchers and desktop
 entries, keeps the embedded VS Code extension current, verifies SSH key/config/agent, starts
 Ollama, and chooses an available model. Steps that need administrator rights or download
-system packages still go through `codeloop setup`.
+system packages still go through `scriptgpt setup`.
 
 Linux tool installs support **apt, dnf, yum, pacman, zypper, apk, xbps and emerge**. SSH service
 management supports **systemd, OpenRC and classic init scripts**. The shell tool offers
@@ -98,48 +98,48 @@ Download the archive for your OS from the **Releases** section of this repositor
 
 | Platform | Asset |
 |---|---|
-| Windows x86_64 | `codeloop-windows-x86_64.exe` or `codeloop-windows-x86_64.zip` |
-| Linux x86_64 | `codeloop-linux-x86_64` or `codeloop-linux-x86_64.tar.gz` |
-| Linux arm64 | `codeloop-linux-arm64` or `codeloop-linux-arm64.tar.gz` |
-| macOS arm64 | `codeloop-macos-arm64` or `codeloop-macos-arm64.tar.gz` |
-| Source code | `codeloop-source.tar.gz` |
+| Windows x86_64 | `scriptgpt-windows-x86_64.exe` or `scriptgpt-windows-x86_64.zip` |
+| Linux x86_64 | `scriptgpt-linux-x86_64` or `scriptgpt-linux-x86_64.tar.gz` |
+| Linux arm64 | `scriptgpt-linux-arm64` or `scriptgpt-linux-arm64.tar.gz` |
+| macOS arm64 | `scriptgpt-macos-arm64` or `scriptgpt-macos-arm64.tar.gz` |
+| Source code | `scriptgpt-source.tar.gz` |
 
 Each archive contains a single self-contained executable, so there are no loose `.dll` files
 and no .NET install is needed. On macOS/Linux use the archive (it keeps the executable bit)
 or run `chmod +x` on the downloaded binary.
 
-Extract it and run `codeloop` (`codeloop.exe` on Windows), then:
+Extract it and run `scriptgpt` (`scriptgpt.exe` on Windows), then:
 
 ```bash
-codeloop setup
+scriptgpt setup
 ```
 
 `setup` prepares SSH, installs Ollama if necessary, starts it, checks your hardware, pulls the
-best model, offers to install VS Code if needed, installs the CodeLoop VS Code extension when
+best model, offers to install VS Code if needed, installs the ScriptGPT VS Code extension when
 VS Code is present, and saves the configuration.
 
 ### From source
 
 ```bash
-git clone https://github.com/UsualGothubGeek92735/codeloop
-cd codeloop
-dotnet build src/CodeLoop/CodeLoop.csproj
-dotnet run --project src/CodeLoop/CodeLoop.csproj -- setup
+git clone https://github.com/UsualGothubGeek92735/scriptgpt
+cd scriptgpt
+dotnet build src/ScriptGPT/ScriptGPT.csproj
+dotnet run --project src/ScriptGPT/ScriptGPT.csproj -- setup
 ```
 
 ## Quick start
 
 ```bash
-codeloop setup      # SSH + Ollama + best model for this machine
-codeloop --desktop  # modern desktop window
-codeloop            # terminal session
-codeloop "create a C# script that renames every .jpg to .png and run it"
+scriptgpt setup      # SSH + Ollama + best model for this machine
+scriptgpt --desktop  # modern desktop window
+scriptgpt            # terminal session
+scriptgpt "create a C# script that renames every .jpg to .png and run it"
 ```
 
 One-shot tasks can also be scripted:
 
 ```bash
-codeloop --yes "run the test suite and fix any failures"
+scriptgpt --yes "run the test suite and fix any failures"
 ```
 
 `--yes` auto-approves prompts and risky actions. Without it, normal shell and SSH commands
@@ -150,24 +150,24 @@ run directly; risky commands (deletes, `sudo`, package installs, disk writes, se
 
 | Command | What it does |
 |---|---|
-| `codeloop` | Interactive chat/agent session |
-| `codeloop launch` | Check Ollama and the model, then open the AI app |
-| `codeloop --desktop` | Open the desktop app (native window on Linux) |
-| `codeloop "<task>"` | Run one task and exit |
-| `codeloop setup` | Set up SSH, install/start Ollama, pull the best model, save config |
-| `codeloop doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
-| `codeloop models` | List installed Ollama models |
-| `codeloop permissions [profile]` | Show the permission policy or apply `readonly`, `safe`, `standard`, `full` |
-| `codeloop audit [count]` | Show recent tool calls from the audit log |
-| `codeloop manage` | Update, repair/patch or delete the installation |
-| `codeloop bg "<task>"` | Run a task in the background (survives app exit) |
-| `codeloop jobs [id]` | List background jobs or show one job's log and result |
-| `codeloop voice` | Voice chat (wake word starts a new conversation) |
-| `codeloop voice-debug` | Show microphone and speech-tool status |
-| `codeloop ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
-| `codeloop browser-install` | Check the browser used for automation |
-| `codeloop web-debug [url]` | Test web fetching and browser control end to end |
-| `codeloop install-extension` | Install the bundled CodeLoop VS Code extension |
+| `scriptgpt` | Interactive chat/agent session |
+| `scriptgpt launch` | Check Ollama and the model, then open the AI app |
+| `scriptgpt --desktop` | Open the desktop app (native window on Linux) |
+| `scriptgpt "<task>"` | Run one task and exit |
+| `scriptgpt setup` | Set up SSH, install/start Ollama, pull the best model, save config |
+| `scriptgpt doctor` | Show hardware, model recommendation, Ollama/SSH/browser status |
+| `scriptgpt models` | List installed Ollama models |
+| `scriptgpt permissions [profile]` | Show the permission policy or apply `readonly`, `safe`, `standard`, `full` |
+| `scriptgpt audit [count]` | Show recent tool calls from the audit log |
+| `scriptgpt manage` | Update, repair/patch or delete the installation |
+| `scriptgpt bg "<task>"` | Run a task in the background (survives app exit) |
+| `scriptgpt jobs [id]` | List background jobs or show one job's log and result |
+| `scriptgpt voice` | Voice chat (wake word starts a new conversation) |
+| `scriptgpt voice-debug` | Show microphone and speech-tool status |
+| `scriptgpt ssh-setup [user@host]` | Set up SSH keys/config/agent; optionally install the key on a host |
+| `scriptgpt browser-install` | Check the browser used for automation |
+| `scriptgpt web-debug [url]` | Test web fetching and browser control end to end |
+| `scriptgpt install-extension` | Install the bundled ScriptGPT VS Code extension |
 
 In the interactive session: `/help`, `/models`, `/model <name>`, `/permissions`, `/audit`,
 `/manage`, `/bg <task>`, `/jobs`, `/voice`, `/voice-debug`, `/clear`, `/exit`.
@@ -177,7 +177,7 @@ server without opening a window, and `--headful` shows the browser used by brows
 
 ## Prompt commands
 
-Type these as a task in the terminal, desktop app, web UI or a background job - CodeLoop
+Type these as a task in the terminal, desktop app, web UI or a background job - ScriptGPT
 expands them into a detailed job for the agent:
 
 | Command | What it does |
@@ -196,7 +196,7 @@ Unknown slash commands are passed to the AI unchanged.
 
 ## Desktop app
 
-`codeloop --desktop` opens CodeLoop in its own window:
+`scriptgpt --desktop` opens ScriptGPT in its own window:
 
 - **Linux**: a native GTK chat window with a sidebar (model, profile, permissions, audit, SSH,
   app management), a styled chat transcript with user/assistant bubbles and tool activity,
@@ -234,7 +234,7 @@ agent engine as the terminal app.
 | `search_files` | Grep file contents with a regex |
 | `scan_environment` | Detect installed languages, runtimes, developer tools and package managers |
 | `install_tool` | Install a missing development tool (asks for approval) |
-| `ssh_status`, `app_status` | Diagnose SSH or the CodeLoop installation from inside the agent |
+| `ssh_status`, `app_status` | Diagnose SSH or the ScriptGPT installation from inside the agent |
 | `ssh_exec` | Run a command on a remote computer (risky commands need approval) |
 | `ssh_send_file`, `ssh_download_file` | Copy files between computers over SCP |
 | `web_search`, `web_fetch` | Search the web and read pages |
@@ -244,7 +244,7 @@ agent engine as the terminal app.
 
 ## SSH setup
 
-`codeloop setup` (and `codeloop ssh-setup`) will:
+`scriptgpt setup` (and `scriptgpt ssh-setup`) will:
 
 1. verify the OpenSSH client is installed (and offer to install it if not),
 2. create `~/.ssh` with the right permissions,
@@ -255,11 +255,11 @@ agent engine as the terminal app.
    active and enabled - and offer to enable and start it (sudo/admin required; `--yes`
    answers the prompt for you),
 7. print and copy your public key,
-8. with `codeloop ssh-setup user@host`, install the key on that host using `ssh-copy-id`.
+8. with `scriptgpt ssh-setup user@host`, install the key on that host using `ssh-copy-id`.
 
-`codeloop doctor` shows the same SSH status without changing anything.
+`scriptgpt doctor` shows the same SSH status without changing anything.
 
-CodeLoop reads your normal `~/.ssh/config` for host aliases:
+ScriptGPT reads your normal `~/.ssh/config` for host aliases:
 
 ```
 Host myserver
@@ -275,14 +275,14 @@ For password auth, set the password in an environment variable (it is never put 
 context):
 
 ```bash
-export CODELOOP_SSH_PASSWORD="..."
+export SCRIPTGPT_SSH_PASSWORD="..."
 ```
 
 Hosts can also be given directly: `alice@192.168.1.50:2222`.
 
 ## Configuration
 
-`~/.config/codeloop/config.json` (Linux/macOS) or `%APPDATA%\codeloop\config.json` (Windows):
+`~/.config/scriptgpt/config.json` (Linux/macOS) or `%APPDATA%\scriptgpt\config.json` (Windows):
 
 ```json
 {
@@ -296,23 +296,23 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "openEditorOnWrite": true,
   "liquidGlass": true,
   "voiceEnabled": true,
-  "wakeWord": "CodeLoop",
+  "wakeWord": "ScriptGPT",
   "voiceName": "",
   "voiceListenCommand": "",
   "voiceSpeakCommand": ""
 }
 ```
 
-Environment overrides: `OLLAMA_HOST`, `CODELOOP_MODEL`, `CODELOOP_CONFIG_DIR`,
-`CODELOOP_SSH_PASSWORD`.
+Environment overrides: `OLLAMA_HOST`, `SCRIPTGPT_MODEL`, `SCRIPTGPT_CONFIG_DIR`,
+`SCRIPTGPT_SSH_PASSWORD`.
 
-`permissions.json` in the same folder controls what the agent may do. A `CODELOOP.md` or
+`permissions.json` in the same folder controls what the agent may do. A `SCRIPTGPT.md` or
 `AGENTS.md` file in the working directory is injected into the agent's system prompt as
 project instructions.
 
 ## Permissions and the companion app
 
-CodeLoop enforces a permission policy on every tool call, stored in `permissions.json`:
+ScriptGPT enforces a permission policy on every tool call, stored in `permissions.json`:
 
 - allowed/denied tools and confirmation lists
 - read-only mode
@@ -327,61 +327,61 @@ The default profile blocks access to sensitive folders (`~/.ssh`, `~/.aws`, `~/.
 and asks before dangerous actions. Available profiles: `readonly`, `safe`, `standard`, `full`.
 
 ```bash
-codeloop permissions          # show the active policy
-codeloop permissions safe     # apply a profile
-codeloop audit 20             # show recent tool calls
+scriptgpt permissions          # show the active policy
+scriptgpt permissions safe     # apply a profile
+scriptgpt audit 20             # show recent tool calls
 ```
 
-Manage the same file with [CodeLoop Companion](https://github.com/UsualGothubGeek92735/codeloop-companion),
+Manage the same file with [ScriptGPT Companion](https://github.com/UsualGothubGeek92735/scriptgpt-companion),
 a small cross-platform app with an interactive menu for every permission, the audit log and
-a button to launch CodeLoop.
+a button to launch ScriptGPT.
 
 ## Audit log
 
 Every tool call is appended to `audit.jsonl` (next to the config) with its timestamp, the
 decision (`Allow`, `Confirmed`, `AutoApproved`, `Declined`, `Deny`) and a result preview.
-Use `codeloop audit [count]` or the companion app to inspect it.
+Use `scriptgpt audit [count]` or the companion app to inspect it.
 
 ## Background jobs
 
-CodeLoop can keep working after you close the app:
+ScriptGPT can keep working after you close the app:
 
 ```bash
-codeloop bg "run the tests and fix every failure"
-codeloop jobs                 # list jobs
-codeloop jobs 20261214-...     # log and final answer for one job
+scriptgpt bg "run the tests and fix every failure"
+scriptgpt jobs                 # list jobs
+scriptgpt jobs 20261214-...     # log and final answer for one job
 ```
 
 `bg` starts a detached worker process that survives the app exiting, and stores the job in
-`~/.config/codeloop/jobs/`. The worker uses the same permission policy; because no user is
+`~/.config/scriptgpt/jobs/`. The worker uses the same permission policy; because no user is
 attached, actions that need approval are denied unless the job was started with `--yes`.
 Inside the app you can also use `/bg <task>` and `/jobs`.
 
 ## Editor integration
 
-When the AI writes or edits code, CodeLoop opens the file in your editor: VS Code (`code`),
-VSCodium, Cursor, Sublime Text, gedit, xed or Kate, whichever it finds. `codeloop setup`
+When the AI writes or edits code, ScriptGPT opens the file in your editor: VS Code (`code`),
+VSCodium, Cursor, Sublime Text, gedit, xed or Kate, whichever it finds. `scriptgpt setup`
 offers to install VS Code when no editor is available. Set `"openEditorOnWrite": false` in
-the config (or `CODELOOP_NO_EDITOR=1`) to disable it.
+the config (or `SCRIPTGPT_NO_EDITOR=1`) to disable it.
 
 ## VS Code extension
 
 The `vscode-extension/` folder contains the official extension. Every release builds a
 `.vsix` and attaches it to the GitHub release:
 
-1. download `codeloop-<version>.vsix` from Releases,
-2. `code --install-extension codeloop-<version>.vsix`.
+1. download `scriptgpt-<version>.vsix` from Releases,
+2. `code --install-extension scriptgpt-<version>.vsix`.
 
-It is also embedded in the app: `codeloop install-extension` installs it, `codeloop setup`
-installs it alongside editor setup, and CodeLoop checks for it automatically on launch.
+It is also embedded in the app: `scriptgpt install-extension` installs it, `scriptgpt setup`
+installs it alongside editor setup, and ScriptGPT checks for it automatically on launch.
 
-It adds a CodeLoop chat panel, a terminal launcher, a background-jobs view, permission
+It adds a ScriptGPT chat panel, a terminal launcher, a background-jobs view, permission
 management and a status-bar shortcut.
 
 ## Voice chat
 
-`codeloop voice` (or `/voice` in the app) starts a hands-free conversation. Say the wake
-word - `CodeLoop` by default - to start a new voice chat; replies are spoken back. `Ctrl+C`
+`scriptgpt voice` (or `/voice` in the app) starts a hands-free conversation. Say the wake
+word - `ScriptGPT` by default - to start a new voice chat; replies are spoken back. `Ctrl+C`
 stops listening. The wake word is editable in the companion app under **Voice → Wake word**,
 or with `"wakeWord"` in `config.json`. **Voice → Voice chat** turns the whole voice feature
 off or back on (`"voiceEnabled"`).
@@ -394,14 +394,14 @@ It needs:
 - a local text-to-speech tool (`espeak-ng`, `espeak`, macOS `say`) or your own
   `voiceSpeakCommand`.
 
-`codeloop voice-debug` shows exactly what was detected. When [Hex](https://anoma.ly/hex) is
-installed, CodeLoop uses its local `hex transcribe` CLI automatically - it runs on-device with
+`scriptgpt voice-debug` shows exactly what was detected. When [Hex](https://anoma.ly/hex) is
+installed, ScriptGPT uses its local `hex transcribe` CLI automatically - it runs on-device with
 no account or cloud service. Pick a voice in the companion app (**Voice → Voice**), list the
-available voices with `codeloop voices`, or hear one with `codeloop voice-preview [text]`.
+available voices with `scriptgpt voices`, or hear one with `scriptgpt voice-preview [text]`.
 Command templates receive `{file}`, `{dir}` and `{base}` when listening, and `{text}` and
 `{voice}` when speaking.
 
-`codeloop voice-setup` (also run by `codeloop setup`) installs the missing tools for your OS:
+`scriptgpt voice-setup` (also run by `scriptgpt setup`) installs the missing tools for your OS:
 
 | OS | Recorder | Speech-to-text | Text-to-speech |
 |---|---|---|---|
@@ -418,32 +418,32 @@ Installing software can't add a physical microphone - if none is detected, plug 
 3. Before the final answer is shown, a reviewer prompt checks it against the original task
    and the whole transcript: unverified claims, unfinished work, broken code, wrong paths,
    contradictions, unsafe actions.
-4. If the reviewer lists issues, CodeLoop fixes the draft and reviews it again.
+4. If the reviewer lists issues, ScriptGPT fixes the draft and reviews it again.
 5. The loop stops when the reviewer returns no issues (or at `maxReviewRounds`).
 
 The review passes are visible in the terminal, so you can watch what it caught.
 
 ## Safety
 
-CodeLoop runs with your user permissions. The permission policy restricts tools, paths, SSH
+ScriptGPT runs with your user permissions. The permission policy restricts tools, paths, SSH
 hosts and known destructive commands, but it is not a sandbox: a shell command can still do
 whatever your user can do, so review what the agent does, especially on remote machines.
 Dangerous tools require confirmation unless `--yes` is passed. Tighten or loosen everything
-with `codeloop permissions` or the companion app. SSH commands run with the remote user's
+with `scriptgpt permissions` or the companion app. SSH commands run with the remote user's
 permissions, and SSH host keys are accepted trust-on-first-use; manage `known_hosts` yourself
 for strict verification.
 
 ## Development
 
 ```bash
-dotnet run --project tests/CodeLoop.Tests/CodeLoop.Tests.csproj
+dotnet run --project tests/ScriptGPT.Tests/ScriptGPT.Tests.csproj
 ```
 
 Helper scripts:
 
 | Script | Purpose |
 |---|---|
-| `scripts/dev.sh` | Run CodeLoop from source |
+| `scripts/dev.sh` | Run ScriptGPT from source |
 | `scripts/test.sh` | Run the test suite |
 | `scripts/install.sh` | Publish, install launchers/desktop entry and the VS Code extension |
 | `scripts/uninstall.sh` | Remove the installation (`--purge` also removes settings) |
@@ -452,7 +452,7 @@ Helper scripts:
 Layout:
 
 ```
-src/CodeLoop/
+src/ScriptGPT/
   Agent.cs        # step loop + self-review
   Protocol.cs     # JSON action parsing
   OllamaClient.cs # Ollama HTTP client
@@ -470,7 +470,7 @@ src/CodeLoop/
   Tools/          # shell, files, ssh, web, browser, serial
 ```
 
-CodeLoop has no NuGet package dependencies: SSH uses the system OpenSSH client, browser
+ScriptGPT has no NuGet package dependencies: SSH uses the system OpenSSH client, browser
 automation speaks the Chrome DevTools protocol, and the desktop UI is hosted with the
 ASP.NET Core framework included in .NET.
 

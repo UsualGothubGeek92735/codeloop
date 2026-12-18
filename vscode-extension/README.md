@@ -1,46 +1,46 @@
-# CodeLoop for VS Code
+# ScriptGPT for VS Code
 
-The companion extension for [CodeLoop](https://github.com/UsualGothubGeek92735/codeloop), the
+The companion extension for [ScriptGPT](https://github.com/UsualGothubGeek92735/scriptgpt), the
 local AI coding agent powered by Ollama.
 
 ## Features
 
-- **CodeLoop chat panel** - ask the agent to build, fix, run or research something without
+- **ScriptGPT chat panel** - ask the agent to build, fix, run or research something without
   leaving VS Code. Output streams into the panel.
-- **Terminal** - open the full CodeLoop terminal app.
+- **Terminal** - open the full ScriptGPT terminal app.
 - **Background jobs** - start a task that keeps running after VS Code closes, and watch its
-  status in the CodeLoop activity-bar view.
-- **Permissions** - open the CodeLoop management/permission menu.
+  status in the ScriptGPT activity-bar view.
+- **Permissions** - open the ScriptGPT management/permission menu.
 - **Status bar** - one click to open the chat panel.
 
 ## Requirements
 
 - VS Code **1.49 or newer** (the extension only uses APIs available since 1.49)
-- CodeLoop installed and available as `codeloop` (or set `codeloop.executable`)
-- Ollama running locally with a model installed (`codeloop setup`)
+- ScriptGPT installed and available as `scriptgpt` (or set `scriptgpt.executable`)
+- Ollama running locally with a model installed (`scriptgpt setup`)
 
 ## Settings
 
 | Setting | Default | Description |
 |---|---|---|
-| `codeloop.executable` | `codeloop` | CodeLoop executable or full path |
-| `codeloop.autoApprove` | `false` | Pass `--yes` (auto-approves risky actions) |
-| `codeloop.workdir` | first workspace folder | Working directory for tasks |
+| `scriptgpt.executable` | `scriptgpt` | ScriptGPT executable or full path |
+| `scriptgpt.autoApprove` | `false` | Pass `--yes` (auto-approves risky actions) |
+| `scriptgpt.workdir` | first workspace folder | Working directory for tasks |
 
 ## Commands
 
-- `CodeLoop: Ask (chat panel)`
-- `CodeLoop: Open Terminal`
-- `CodeLoop: Run Task in Background`
-- `CodeLoop: Refresh Background Jobs`
-- `CodeLoop: Manage Permissions`
+- `ScriptGPT: Ask (chat panel)`
+- `ScriptGPT: Open Terminal`
+- `ScriptGPT: Run Task in Background`
+- `ScriptGPT: Refresh Background Jobs`
+- `ScriptGPT: Manage Permissions`
 
 ## Development
 
 ```bash
-npm run package     # builds codeloop-<version>.vsix
-code --install-extension codeloop-*.vsix
+npm run package     # builds scriptgpt-<version>.vsix
+code --install-extension scriptgpt-*.vsix
 ```
 
-The extension is packaged automatically on every CodeLoop release and attached to the GitHub
+The extension is packaged automatically on every ScriptGPT release and attached to the GitHub
 release as a `.vsix` file.

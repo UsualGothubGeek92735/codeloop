@@ -1,13 +1,13 @@
 {
-  "name": "codeloop",
-  "displayName": "CodeLoop",
+  "name": "scriptgpt",
+  "displayName": "ScriptGPT",
   "description": "Local AI coding agent powered by Ollama: chat, terminal, background jobs and permissions.",
   "version": "0.1.0",
-  "publisher": "codeloop",
+  "publisher": "scriptgpt",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/UsualGothubGeek92735/codeloop"
+    "url": "https://github.com/UsualGothubGeek92735/scriptgpt"
   },
   "engines": {
     "vscode": "^1.49.0"
@@ -15,76 +15,76 @@
   "categories": ["AI", "Other"],
   "keywords": ["ai", "agent", "ollama", "coding", "ssh"],
   "activationEvents": [
-    "onView:codeloop.jobsView",
-    "onCommand:codeloop.ask",
-    "onCommand:codeloop.terminal",
-    "onCommand:codeloop.background",
-    "onCommand:codeloop.jobs",
-    "onCommand:codeloop.manage"
+    "onView:scriptgpt.jobsView",
+    "onCommand:scriptgpt.ask",
+    "onCommand:scriptgpt.terminal",
+    "onCommand:scriptgpt.background",
+    "onCommand:scriptgpt.jobs",
+    "onCommand:scriptgpt.manage"
   ],
   "main": "./extension.js",
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "codeloop",
-          "title": "CodeLoop",
+          "id": "scriptgpt",
+          "title": "ScriptGPT",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "codeloop": [
+      "scriptgpt": [
         {
-          "id": "codeloop.jobsView",
+          "id": "scriptgpt.jobsView",
           "name": "Background jobs"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "codeloop.jobsView",
-        "contents": "No background jobs yet.\n[Start a background task](command:codeloop.background)"
+        "view": "scriptgpt.jobsView",
+        "contents": "No background jobs yet.\n[Start a background task](command:scriptgpt.background)"
       }
     ],
     "commands": [
-      { "command": "codeloop.ask", "title": "CodeLoop: Ask (chat panel)" },
-      { "command": "codeloop.terminal", "title": "CodeLoop: Open Terminal" },
-      { "command": "codeloop.background", "title": "CodeLoop: Run Task in Background" },
-      { "command": "codeloop.jobs", "title": "CodeLoop: Refresh Background Jobs" },
-      { "command": "codeloop.manage", "title": "CodeLoop: Manage Permissions" }
+      { "command": "scriptgpt.ask", "title": "ScriptGPT: Ask (chat panel)" },
+      { "command": "scriptgpt.terminal", "title": "ScriptGPT: Open Terminal" },
+      { "command": "scriptgpt.background", "title": "ScriptGPT: Run Task in Background" },
+      { "command": "scriptgpt.jobs", "title": "ScriptGPT: Refresh Background Jobs" },
+      { "command": "scriptgpt.manage", "title": "ScriptGPT: Manage Permissions" }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "codeloop.jobs",
-          "when": "view == codeloop.jobsView",
+          "command": "scriptgpt.jobs",
+          "when": "view == scriptgpt.jobsView",
           "group": "navigation"
         },
         {
-          "command": "codeloop.background",
-          "when": "view == codeloop.jobsView",
+          "command": "scriptgpt.background",
+          "when": "view == scriptgpt.jobsView",
           "group": "navigation"
         }
       ]
     },
     "configuration": {
-      "title": "CodeLoop",
+      "title": "ScriptGPT",
       "properties": {
-        "codeloop.executable": {
+        "scriptgpt.executable": {
           "type": "string",
-          "default": "codeloop",
-          "description": "CodeLoop executable (or full path)."
+          "default": "scriptgpt",
+          "description": "ScriptGPT executable (or full path)."
         },
-        "codeloop.autoApprove": {
+        "scriptgpt.autoApprove": {
           "type": "boolean",
           "default": false,
-          "description": "Pass --yes to CodeLoop tasks started from VS Code. This auto-approves risky actions."
+          "description": "Pass --yes to ScriptGPT tasks started from VS Code. This auto-approves risky actions."
         },
-        "codeloop.workdir": {
+        "scriptgpt.workdir": {
           "type": "string",
           "default": "",
-          "description": "Working directory for CodeLoop tasks. Empty uses the first workspace folder."
+          "description": "Working directory for ScriptGPT tasks. Empty uses the first workspace folder."
         }
       }
     }
