@@ -29,6 +29,7 @@ Usage:
   scriptgpt install                 install launchers, desktop entry and VS Code extension
   scriptgpt uninstall [purge]       remove the installation (purge also removes settings)
   scriptgpt ssh-setup [user@host]    set up SSH keys/config/agent/server and optionally install the key on a host
+  scriptgpt ssh-status              show SSH client, key, agent and server status
   scriptgpt browser-install         check for a browser used by browser automation
   scriptgpt web-debug [url]         test web fetch + browser control end to end
   scriptgpt install-extension       install the bundled ScriptGPT VS Code extension
@@ -73,7 +74,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -309,6 +310,9 @@ Prompt commands (type them as a task):
                 return 0;
             case "ssh-setup":
                 SshSetup.Run(ui, taskParts.FirstOrDefault(), enableServer: assumeYes);
+                return 0;
+            case "ssh-status":
+                ui.Panel("SSH", SshSetup.StatusReport());
                 return 0;
             case "browser-install":
                 return BrowserCheck(ui);

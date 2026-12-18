@@ -14,6 +14,7 @@ public sealed class Config
     public bool OpenEditorOnWrite { get; set; } = true;
     public bool VoiceEnabled { get; set; } = true;
     public bool LiquidGlass { get; set; } = true;
+    public string UserName { get; set; } = "there";
     public string WakeWord { get; set; } = "ScriptGPT";
     public string VoiceName { get; set; } = "";
     public string VoiceListenCommand { get; set; } = "";

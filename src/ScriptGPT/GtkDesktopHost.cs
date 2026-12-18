@@ -62,7 +62,6 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnPermissions = (_, _) =>
         ShowInfo("Permissions", PermissionsStore.Load().Summary() + Environment.NewLine + Environment.NewLine + PermissionsStore.Path);
     private static readonly WidgetCallback OnAudit = (_, _) => ShowAudit();
-    private static readonly WidgetCallback OnSsh = (_, _) => ShowInfo("SSH status", SshSetup.StatusReport());
     private static readonly WidgetCallback OnManage = (_, _) => ShowManage();
     private static readonly WidgetCallback OnVoice = (_, _) => ToggleVoice();
     private static readonly WidgetCallback OnExport = (_, _) => ExportChat();
@@ -237,9 +236,8 @@ public static class GtkDesktopHost
 
         var footer = gtk_box_new(1, 4);
         AddFooterRow(footer, Button("Permissions", OnPermissions), Button("Audit", OnAudit));
-        AddFooterRow(footer, Button("SSH", OnSsh), Button("Manage", OnManage));
-        AddFooterRow(footer, Button("Voice", OnVoice), Button("Export", OnExport));
-        gtk_box_pack_start(footer, Button("Quit", OnQuit), false, false, 0);
+        AddFooterRow(footer, Button("Manage", OnManage), Button("Voice", OnVoice));
+        AddFooterRow(footer, Button("Export", OnExport), Button("Quit", OnQuit));
         gtk_box_pack_end(sidebar, footer, false, false, 0);
 
         // Main ----------------------------------------------------------
@@ -956,17 +954,6 @@ public static class GtkDesktopHost
         {
             try
             {
-                SshSetup.EnsureBasics(new Ui());
-                var ssh = SshSetup.StatusReport().Replace(Environment.NewLine, "  ·  ");
-                Post(() => AddChat("thought", Escape("SSH: " + ssh)));
-            }
-            catch (Exception ex)
-            {
-                Post(() => AddChat("error", "SSH setup failed: " + Escape(ex.Message)));
-            }
-
-            try
-            {
                 if (!Bootstrap.ServerUp(_config.OllamaUrl) &&
                     !Bootstrap.EnsureServer(_config.OllamaUrl, new Ui()))
                 {
@@ -1006,7 +993,7 @@ public static class GtkDesktopHost
                         AddChat("review", $"Configured model was missing; using {Escape(chosen)}.");
                     });
                 }
-                Post(() => AddChat("assistant", $"Model ready: {Escape(model)}"));
+                Post(() => AddChat("assistant", $"Hello {Escape(_config.UserName)}, how are you?"));
             }
             catch (Exception ex)
             {

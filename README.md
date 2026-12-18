@@ -297,6 +297,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "liquidGlass": true,
   "voiceEnabled": true,
   "wakeWord": "ScriptGPT",
+  "userName": "there",
   "voiceName": "",
   "voiceListenCommand": "",
   "voiceSpeakCommand": ""
