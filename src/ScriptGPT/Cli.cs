@@ -13,6 +13,7 @@ Usage:
   scriptgpt launch                  check Ollama and the model, then open the AI app
   scriptgpt bg "<task>"             run a task in the background (keeps running after exit)
   scriptgpt jobs [id]               list background jobs or show one
+  scriptgpt lofi [seconds]          play generated lofi music (default 60s)
   scriptgpt voice                   voice chat (say the wake word to start a new chat)
   scriptgpt voice-debug             show microphone and speech tool status
   scriptgpt voice-setup             install microphone and speech tools for this OS
@@ -74,7 +75,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "lofi" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -254,6 +255,34 @@ Prompt commands (type them as a task):
             }
             case "worker":
                 return Worker(config, taskParts.FirstOrDefault() ?? "");
+            case "lofi":
+            {
+                var seconds = taskParts.FirstOrDefault() is { } raw && int.TryParse(raw, out var parsed)
+                    ? Math.Clamp(parsed, 1, 3600)
+                    : 60;
+                ui.Info(LofiMusic.Toggle());
+                if (!LofiMusic.IsPlaying)
+                    return 1;
+                var stopped = false;
+                ConsoleCancelEventHandler handler = (_, eventArgs) =>
+                {
+                    eventArgs.Cancel = true;
+                    stopped = true;
+                };
+                Console.CancelKeyPress += handler;
+                try
+                {
+                    for (var index = 0; index < seconds && !stopped; index++)
+                        Thread.Sleep(1000);
+                }
+                finally
+                {
+                    LofiMusic.Stop();
+                    Console.CancelKeyPress -= handler;
+                }
+                ui.Info("Lofi music stopped.");
+                return 0;
+            }
             case "voice":
             {
                 if (!config.VoiceEnabled)

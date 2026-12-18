@@ -55,7 +55,11 @@ public static class GtkDesktopHost
         SendMessage();
     };
 
-    private static readonly WidgetCallback OnDestroy = (_, _) => gtk_main_quit();
+    private static readonly WidgetCallback OnDestroy = (_, _) =>
+    {
+        LofiMusic.Stop();
+        gtk_main_quit();
+    };
     private static readonly WidgetCallback OnSend = (_, _) => SendMessage();
     private static readonly WidgetCallback OnNewChat = (_, _) => NewChat();
     private static readonly WidgetCallback OnChatSelected = (_, data) => SelectChat(data.ToInt32());
@@ -904,6 +908,12 @@ public static class GtkDesktopHost
             case 0x71: // Ctrl+Q
                 gtk_widget_destroy(_window);
                 return 1;
+            case 0x6C: // Ctrl+L
+            {
+                var message = LofiMusic.Toggle();
+                AddChat("thought", Escape("♫ " + message));
+                return 1;
+            }
             default:
                 return 0;
         }

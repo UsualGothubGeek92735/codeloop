@@ -427,6 +427,24 @@ var tests = new List<(string Name, Action Body)>
         Assert(code.Contains("#6b7280"), "comment colour");
         Assert(GtkDesktopHost.HighlightCode("x < y", "csharp").Contains("&lt;"), "escaped");
     }),
+    ("lofi generator writes a valid wav", () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
+        try
+        {
+            LofiMusic.Generate(path, 2);
+            var bytes = File.ReadAllBytes(path);
+            Assert(bytes.Length > 44, "has audio data");
+            Assert(System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF", "riff header");
+            Assert(System.Text.Encoding.ASCII.GetString(bytes, 8, 4) == "WAVE", "wave header");
+            Assert(bytes.Skip(44).Any(value => value != 0), "not silent");
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }),
     ("installation repair, idempotency and delete", () =>
     {
         var root = Path.Combine(Path.GetTempPath(), "scriptgpt-install-" + Guid.NewGuid().ToString("N"));
