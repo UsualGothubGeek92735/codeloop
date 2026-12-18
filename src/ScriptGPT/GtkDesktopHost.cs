@@ -64,6 +64,7 @@ public static class GtkDesktopHost
     private static readonly WidgetCallback OnAudit = (_, _) => ShowAudit();
     private static readonly WidgetCallback OnManage = (_, _) => ShowManage();
     private static readonly WidgetCallback OnVoice = (_, _) => ToggleVoice();
+    private static readonly WidgetCallback OnVoiceClose = (_, _) => StopVoice();
     private static readonly WidgetCallback OnExport = (_, _) => ExportChat();
     private static readonly WidgetCallback OnQuit = (_, _) => gtk_widget_destroy(_window);
     private static readonly WidgetCallback OnStop = (_, _) => _runCancellation?.Cancel();
@@ -99,6 +100,9 @@ public static class GtkDesktopHost
     private static IntPtr _modelCombo;
     private static IntPtr _searchEntry;
     private static IntPtr _stopButton;
+    private static IntPtr _micButton;
+    private static IntPtr _voicePanel;
+    private static IntPtr _voiceLabel;
     private static IntPtr _chatList;
     private static List<string> _models = new();
     private static List<ChatSession> _visibleChats = new();
@@ -283,6 +287,10 @@ public static class GtkDesktopHost
         gtk_widget_set_margin_start(_entry, 28);
         g_signal_connect_data(_entry, "activate", Fp(OnSend), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_box_pack_start(composer, _entry, true, true, 0);
+        _micButton = Button("🎤", OnVoice);
+        AddClass(_micButton, "mic");
+        gtk_widget_set_size_request(_micButton, 38, 36);
+        gtk_box_pack_start(composer, _micButton, false, false, 0);
         _sendButton = Button("↑", OnSend);
         gtk_widget_set_size_request(_sendButton, 38, 36);
         AddClass(_sendButton, "send");
@@ -293,6 +301,20 @@ public static class GtkDesktopHost
         gtk_widget_set_sensitive(_stopButton, 0);
         AddClass(_stopButton, "stop");
         gtk_box_pack_start(composer, _stopButton, false, false, 0);
+
+        _voicePanel = gtk_box_new(0, 8);
+        AddClass(_voicePanel, "voice-bar");
+        gtk_widget_set_margin_start(_voicePanel, 28);
+        gtk_widget_set_margin_end(_voicePanel, 28);
+        gtk_widget_set_margin_top(_voicePanel, 8);
+        _voiceLabel = Label("Voice chat active", "voice-label", selectable: false);
+        gtk_box_pack_start(_voicePanel, _voiceLabel, true, true, 0);
+        var voiceClose = Button("✕", OnVoiceClose);
+        AddClass(voiceClose, "voice-close");
+        gtk_box_pack_end(_voicePanel, voiceClose, false, false, 0);
+        gtk_box_pack_start(main, _voicePanel, false, false, 0);
+        gtk_widget_hide(_voicePanel);
+
         gtk_box_pack_start(main, composer, false, false, 0);
     }
 
@@ -650,6 +672,7 @@ public static class GtkDesktopHost
         gtk_widget_set_sensitive(_entry, busy ? 0 : 1);
         gtk_widget_set_sensitive(_sendButton, busy ? 0 : 1);
         gtk_widget_set_sensitive(_stopButton, busy ? 1 : 0);
+        gtk_widget_set_sensitive(_micButton, busy ? 0 : 1);
         if (busy)
         {
             gtk_widget_show(_spinner);
@@ -890,10 +913,7 @@ public static class GtkDesktopHost
     {
         if (_voiceCancellation is not null)
         {
-            _voiceCancellation.Cancel();
-            _voiceCancellation.Dispose();
-            _voiceCancellation = null;
-            AddChat("tool", "<b>voice</b> stopped");
+            StopVoice();
             return;
         }
         if (!_config.VoiceEnabled)
@@ -911,7 +931,10 @@ public static class GtkDesktopHost
 
         _voiceCancellation = new CancellationTokenSource();
         var token = _voiceCancellation.Token;
-        AddChat("tool", $"<b>voice</b> listening for \"{Escape(_config.WakeWord)}\" - click Voice again to stop");
+        gtk_label_set_markup(
+            _voiceLabel,
+            $"<b>Voice chat</b> listening for \"{Escape(_config.WakeWord)}\"");
+        gtk_widget_show_all(_voicePanel);
         _ = Task.Run(() =>
         {
             try
@@ -941,9 +964,21 @@ public static class GtkDesktopHost
                 {
                     _voiceCancellation?.Dispose();
                     _voiceCancellation = null;
+                    gtk_widget_hide(_voicePanel);
                 });
             }
         });
+    }
+
+    private static void StopVoice()
+    {
+        if (_voiceCancellation is null)
+            return;
+        _voiceCancellation.Cancel();
+        _voiceCancellation.Dispose();
+        _voiceCancellation = null;
+        gtk_widget_hide(_voicePanel);
+        AddChat("tool", "<b>voice</b> stopped");
     }
 
     // ---------------------------------------------------------------- preflight
@@ -1750,6 +1785,30 @@ entry { border-radius: 20px; padding: 7px 14px; }
   color: #ff453a;
   border-radius: 18px;
 }
+.mic {
+  background-color: rgba(103, 220, 184, 0.14);
+  background-image: none;
+  color: #67dcb8;
+  border: 1px solid rgba(103, 220, 184, 0.35);
+  border-radius: 18px;
+  padding: 0;
+}
+.mic:hover { background-color: rgba(103, 220, 184, 0.25); }
+.voice-bar {
+  background-color: rgba(25, 30, 37, 0.92);
+  border: 1px solid rgba(103, 220, 184, 0.35);
+  border-radius: 14px;
+  padding: 7px 12px;
+}
+.voice-label { color: #67dcb8; font-size: 11px; }
+.voice-close {
+  background: transparent;
+  background-image: none;
+  border: none;
+  color: #98a6b3;
+  padding: 0 6px;
+}
+.voice-close:hover { color: #ff786e; background: transparent; }
 """;
 
         var css = glass
