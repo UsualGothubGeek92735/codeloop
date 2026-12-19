@@ -405,12 +405,14 @@ var tests = new List<(string Name, Action Body)>
         Assert(attempts == 2, "tool retried");
         Assert(ui.Warnings.Any(w => w.Contains("last tool")), "repair was requested");
     }),
-    ("typing dots animate through equal-width frames", () =>
+    ("typing dots pulse smoothly", () =>
     {
-        var frames = Enumerable.Range(0, 5).Select(GtkDesktopHost.TypingFrame).ToList();
-        Assert(frames.Distinct().Count() == 5, "five distinct frames");
-        Assert(frames.All(frame => frame.Length == 3), "equal width");
-        Assert(GtkDesktopHost.TypingFrame(5) == frames[0], "cycles");
+        var first = GtkDesktopHost.TypingMarkup(0);
+        var later = GtkDesktopHost.TypingMarkup(4);
+        Assert(first.Count(character => character == '●') == 3, "three dots");
+        Assert(first.Contains("alpha="), "alpha animation");
+        Assert(first != later, "frames differ");
+        Assert(!first.Contains("alpha=\"0\""), "dots never fully disappear");
     }),
     ("protocol extracts a partial final", () =>
     {

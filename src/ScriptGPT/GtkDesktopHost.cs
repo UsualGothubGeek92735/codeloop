@@ -97,8 +97,8 @@ public static class GtkDesktopHost
     {
         if (!_typingActive)
             return 0;
-        _typingFrame = (_typingFrame + 1) % 5;
-        gtk_label_set_markup(_typingLabel, "<i>" + TypingFrame(_typingFrame) + "</i>");
+        _typingFrame++;
+        gtk_label_set_markup(_typingLabel, TypingMarkup(_typingFrame));
         return 1;
     };
 
@@ -318,10 +318,11 @@ public static class GtkDesktopHost
         gtk_widget_hide(_activityScroll);
 
         var typingRow = gtk_box_new(0, 0);
-        gtk_widget_set_halign(typingRow, 3);
+        gtk_widget_set_halign(typingRow, 1);
+        gtk_widget_set_margin_start(typingRow, 32);
         _typingButton = gtk_button_new();
         AddClass(_typingButton, "typing-toggle");
-        _typingLabel = Label("<i>•••</i>", "typing-dots", selectable: false);
+        _typingLabel = Label("<span foreground=\"#8e8e93\">●●●</span>", "typing-dots", selectable: false);
         gtk_container_add(_typingButton, _typingLabel);
         g_signal_connect_data(_typingButton, "clicked", Fp(OnToggleActivity), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_widget_set_sensitive(_typingButton, 0);
@@ -1268,10 +1269,11 @@ public static class GtkDesktopHost
     {
         _typingActive = true;
         _typingFrame = 0;
+        gtk_label_set_markup(_typingLabel, TypingMarkup(0));
         gtk_widget_show(_typingButton);
         gtk_widget_set_sensitive(_typingButton, 1);
         if (_typingTimer == 0)
-            _typingTimer = g_timeout_add(350, Fp(OnTypingTick), IntPtr.Zero);
+            _typingTimer = g_timeout_add(80, Fp(OnTypingTick), IntPtr.Zero);
     }
 
     private static void HideTyping()
@@ -1283,7 +1285,7 @@ public static class GtkDesktopHost
             _typingTimer = 0;
         }
         if (_typingLabel != IntPtr.Zero)
-            gtk_label_set_markup(_typingLabel, "<i>•••</i>");
+            gtk_label_set_markup(_typingLabel, "<span foreground=\"#8e8e93\">●●●</span>");
         if (ActivityWidgets.Count == 0)
         {
             gtk_widget_hide(_typingButton);
@@ -1328,11 +1330,22 @@ public static class GtkDesktopHost
         gtk_widget_set_sensitive(_typingButton, 1);
     }
 
-    /// <summary>Frames for the animated typing dots; all frames are the same width.</summary>
-    public static string TypingFrame(int index)
+    /// <summary>Smooth per-dot alpha pulse for the typing indicator.</summary>
+    public static string TypingMarkup(int frame)
     {
-        var frames = new[] { "•  ", "•• ", "•••", " ••", "  •" };
-        return frames[Math.Abs(index) % frames.Length];
+        var phase = frame * 0.42;
+        var builder = new StringBuilder();
+        for (var index = 0; index < 3; index++)
+        {
+            var wave = 0.5 + 0.5 * Math.Sin(phase - index * 0.9);
+            var alpha = (int)(9000 + wave * 56535);
+            if (index > 0)
+                builder.Append(' ');
+            builder.Append("<span foreground=\"#67dcb8\" alpha=\"")
+                .Append(alpha)
+                .Append("\">●</span>");
+        }
+        return builder.ToString();
     }
 
     private static void ClearLive()
@@ -1355,7 +1368,6 @@ public static class GtkDesktopHost
             if (generation != _liveGeneration)
                 return;
         }
-        HideTyping();
         if (_liveLabel == IntPtr.Zero)
         {
             _liveLabel = gtk_label_new(null);
@@ -1969,15 +1981,15 @@ entry { border-radius: 20px; padding: 7px 14px; }
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .typing-toggle {
-  background-color: rgba(103, 220, 184, 0.10);
+  background-color: #26262a;
   background-image: none;
-  border: 1px solid rgba(103, 220, 184, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: none;
-  padding: 0 10px;
+  padding: 2px 12px;
   border-radius: 999px;
 }
-.typing-toggle:hover { background-color: rgba(103, 220, 184, 0.20); }
-.typing-dots { color: #67dcb8; font-size: 16px; }
+.typing-toggle:hover { background-color: #2f2f33; }
+.typing-dots { color: #67dcb8; font-size: 10px; }
 """;
 
         var css = glass
