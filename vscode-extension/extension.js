@@ -1,5 +1,5 @@
 const vscode = require('vscode');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -7,11 +7,14 @@ const path = require('path');
 let chatPanel;
 let currentProcess;
 let jobsProvider;
+let chatsProvider;
 let statusBar;
 
 function activate(context) {
     jobsProvider = new JobsProvider();
     vscode.window.registerTreeDataProvider('scriptgpt.jobsView', jobsProvider);
+    chatsProvider = new ChatsProvider();
+    vscode.window.registerTreeDataProvider('scriptgpt.chatsView', chatsProvider);
 
     statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     statusBar.text = '$(hubot) ScriptGPT';
@@ -25,7 +28,16 @@ function activate(context) {
         vscode.commands.registerCommand('scriptgpt.background', runBackground),
         vscode.commands.registerCommand('scriptgpt.jobs', () => jobsProvider.refresh()),
         vscode.commands.registerCommand('scriptgpt.jobs.open', openJob),
+        vscode.commands.registerCommand('scriptgpt.chats', () => chatsProvider.refresh()),
+        vscode.commands.registerCommand('scriptgpt.chats.open', openSavedChat),
         vscode.commands.registerCommand('scriptgpt.manage', managePermissions),
+        vscode.commands.registerCommand('scriptgpt.selectModel', selectModel),
+        vscode.commands.registerCommand('scriptgpt.voice', () => runInTerminal(executable() + ' voice')),
+        vscode.commands.registerCommand('scriptgpt.plugins', () => runInTerminal(executable() + ' plugins')),
+        vscode.commands.registerCommand('scriptgpt.companion', openCompanion),
+        vscode.commands.registerCommand('scriptgpt.lofi', () => runInTerminal(executable() + ' lofi')),
+        vscode.commands.registerCommand('scriptgpt.openDesktop', () => launchDetached(executable(), ['--desktop'])),
+        vscode.commands.registerCommand('scriptgpt.update', () => runInTerminal(executable() + ' update')),
         statusBar
     );
 }
@@ -84,6 +96,77 @@ function openTerminal() {
     const terminal = vscode.window.createTerminal({ name: 'ScriptGPT', cwd: workdir() });
     terminal.show();
     terminal.sendText(executable());
+}
+
+function modelArgs() {
+    const model = vscode.workspace.getConfiguration('scriptgpt').get('model');
+    return model ? ['--model', model] : [];
+}
+
+function modelLabel() {
+    return vscode.workspace.getConfiguration('scriptgpt').get('model') || 'Ollama';
+}
+
+function runInTerminal(command) {
+    const terminal = vscode.window.createTerminal({ name: 'ScriptGPT', cwd: workdir() });
+    terminal.show();
+    terminal.sendText(command);
+}
+
+function launchDetached(command, args) {
+    try {
+        const child = spawn(command, args, {
+            cwd: workdir(),
+            detached: true,
+            stdio: 'ignore',
+            shell: process.platform === 'win32',
+        });
+        child.unref();
+    } catch (error) {
+        vscode.window.showErrorMessage('Could not launch ' + command + ': ' + error.message);
+    }
+}
+
+function selectModel() {
+    execFile(
+        executable(),
+        ['models'],
+        { cwd: workdir(), shell: process.platform === 'win32' },
+        (error, stdout, stderr) => {
+            if (error) {
+                vscode.window.showErrorMessage('Could not list models: ' + (stderr || error.message));
+                return;
+            }
+            const models = String(stdout)
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean);
+            if (models.length === 0) {
+                vscode.window.showWarningMessage('No Ollama models installed. Run scriptgpt setup first.');
+                return;
+            }
+            vscode.window.showQuickPick(models, { placeHolder: 'Model for ScriptGPT' }).then((choice) => {
+                if (!choice) {
+                    return;
+                }
+                vscode.workspace
+                    .getConfiguration('scriptgpt')
+                    .update('model', choice, vscode.ConfigurationTarget.Global);
+                vscode.window.showInformationMessage('ScriptGPT model: ' + choice);
+            });
+        }
+    );
+}
+
+function openCompanion() {
+    const companion = process.platform === 'win32'
+        ? path.join(process.env.LOCALAPPDATA || '', 'ScriptGPT Companion', 'scriptgpt-companion.exe')
+        : path.join(os.homedir(), '.local', 'bin', 'scriptgpt-companion');
+    if (fs.existsSync(companion)) {
+        launchDetached(companion, ['--gui']);
+    } else {
+        runInTerminal('scriptgpt-companion');
+    }
 }
 
 function runBackground() {
@@ -168,7 +251,7 @@ function runTask(task) {
         return;
     }
     const autoApprove = vscode.workspace.getConfiguration('scriptgpt').get('autoApprove');
-    const args = ['--workdir', workdir()];
+    const args = ['--workdir', workdir(), ...modelArgs()];
     if (autoApprove) {
         args.push('--yes');
     }
@@ -189,6 +272,7 @@ function runTask(task) {
         currentProcess = undefined;
         post({ type: 'done', code });
         jobsProvider.refresh();
+        chatsProvider.refresh();
     });
 }
 
@@ -237,6 +321,86 @@ class JobsProvider {
         }
         return items.sort((a, b) => String(a.label).localeCompare(String(b.label)));
     }
+}
+
+class ChatsProvider {
+    constructor() {
+        this._onDidChange = new vscode.EventEmitter();
+        this.onDidChangeTreeData = this._onDidChange.event;
+    }
+
+    refresh() {
+        this._onDidChange.fire();
+    }
+
+    getTreeItem(element) {
+        return element;
+    }
+
+    getChildren(element) {
+        if (element) {
+            return [];
+        }
+        const directory = path.join(configDir(), 'chats');
+        if (!fs.existsSync(directory)) {
+            return [];
+        }
+        const items = [];
+        for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.json'))) {
+            try {
+                const chat = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8'));
+                const item = new vscode.TreeItem(
+                    chat.title || chat.id || file,
+                    vscode.TreeItemCollapsibleState.None
+                );
+                item.description = chat.updatedAt ? new Date(chat.updatedAt).toLocaleString() : '';
+                item.tooltip = `${(chat.messages || []).length} messages`;
+                item.contextValue = 'scriptgptChat';
+                item.iconPath = new vscode.ThemeIcon('comment-discussion');
+                item.command = {
+                    command: 'scriptgpt.chats.open',
+                    title: 'Open chat',
+                    arguments: [chat],
+                };
+                items.push(item);
+            } catch (error) {
+                // Ignore a chat file that is being written.
+            }
+        }
+        return items.sort((a, b) => String(b.description).localeCompare(String(a.description)));
+    }
+}
+
+function openSavedChat(chat) {
+    const panel = vscode.window.createWebviewPanel(
+        'scriptgpt.savedChat',
+        chat.title || 'ScriptGPT chat',
+        vscode.ViewColumn.One,
+        { enableScripts: false }
+    );
+    const escape = (value) =>
+        String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    const messages = (chat.messages || [])
+        .map(
+            (message) => `
+        <div class="message ${escape(message.role)}">
+          <div class="role">${escape(message.role)}</div>
+          <pre>${escape(message.text)}</pre>
+        </div>`
+        )
+        .join('');
+    panel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      body { padding: 16px; font-family: var(--vscode-font-family); color: var(--vscode-foreground); }
+      h2 { margin: 0 0 12px; }
+      .message { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+      .message.user { border-color: var(--vscode-focusBorder); }
+      .role { font-size: 10px; text-transform: uppercase; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
+      pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); }
+    </style></head><body><h2>${escape(chat.title)}</h2>${messages}</body></html>`;
 }
 
 function chatHtml(webview) {
@@ -289,18 +453,28 @@ function chatHtml(webview) {
     color: var(--vscode-button-secondaryForeground);
   }
   button:disabled { opacity: .5; cursor: default; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+  }
   .hint { color: var(--vscode-descriptionForeground); font-size: 11px; }
 </style>
 </head>
 <body>
-  <header><h1>ScriptGPT</h1><span>local AI agent · Ollama</span></header>
+  <header><h1>ScriptGPT</h1><span>local AI agent · ${modelLabel()}</span></header>
   <pre id="log">Ready. Ask ScriptGPT to build, fix, run or research something.</pre>
+  <div class="chips">
+    ${['/debug', '/ssh-debug', '/test', '/review', '/security', '/optimize', '/scan']
+        .map((command) => `<button class="chip" data-command="${command}">${command}</button>`)
+        .join('')}
+  </div>
   <div class="composer">
     <textarea id="input" rows="2" placeholder="Ask ScriptGPT…"></textarea>
     <button id="send">Send</button>
     <button id="stop" class="secondary" disabled>Stop</button>
   </div>
-  <div class="hint">Enter sends · Shift+Enter adds a line · risky actions follow your ScriptGPT permissions</div>
+  <div class="hint">Enter sends · Shift+Enter adds a line · chips fill a task command · risky actions follow your ScriptGPT permissions</div>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const log = document.getElementById('log');
@@ -330,6 +504,12 @@ function chatHtml(webview) {
 
     send.onclick = submit;
     stop.onclick = () => vscode.postMessage({ type: 'stop' });
+    document.querySelectorAll('.chip').forEach((chip) => {
+      chip.onclick = () => {
+        input.value = chip.dataset.command + ' ';
+        input.focus();
+      };
+    });
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();

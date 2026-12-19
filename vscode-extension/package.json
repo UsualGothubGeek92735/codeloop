@@ -1,7 +1,7 @@
 {
   "name": "scriptgpt",
   "displayName": "ScriptGPT",
-  "description": "Local AI coding agent powered by Ollama: chat, terminal, background jobs and permissions.",
+  "description": "Local AI coding agent powered by Ollama: chat, voice, plugins, models, background jobs, chats and permissions.",
   "version": "0.1.0",
   "publisher": "scriptgpt",
   "license": "MIT",
@@ -13,14 +13,23 @@
     "vscode": "^1.49.0"
   },
   "categories": ["AI", "Other"],
-  "keywords": ["ai", "agent", "ollama", "coding", "ssh"],
+  "keywords": ["ai", "agent", "ollama", "coding", "ssh", "voice", "plugins"],
   "activationEvents": [
     "onView:scriptgpt.jobsView",
+    "onView:scriptgpt.chatsView",
     "onCommand:scriptgpt.ask",
     "onCommand:scriptgpt.terminal",
     "onCommand:scriptgpt.background",
     "onCommand:scriptgpt.jobs",
-    "onCommand:scriptgpt.manage"
+    "onCommand:scriptgpt.chats",
+    "onCommand:scriptgpt.manage",
+    "onCommand:scriptgpt.selectModel",
+    "onCommand:scriptgpt.voice",
+    "onCommand:scriptgpt.plugins",
+    "onCommand:scriptgpt.companion",
+    "onCommand:scriptgpt.lofi",
+    "onCommand:scriptgpt.openDesktop",
+    "onCommand:scriptgpt.update"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -38,6 +47,10 @@
         {
           "id": "scriptgpt.jobsView",
           "name": "Background jobs"
+        },
+        {
+          "id": "scriptgpt.chatsView",
+          "name": "Chats"
         }
       ]
     },
@@ -45,6 +58,10 @@
       {
         "view": "scriptgpt.jobsView",
         "contents": "No background jobs yet.\n[Start a background task](command:scriptgpt.background)"
+      },
+      {
+        "view": "scriptgpt.chatsView",
+        "contents": "No saved chats yet.\n[Open the chat panel](command:scriptgpt.ask)"
       }
     ],
     "commands": [
@@ -52,7 +69,15 @@
       { "command": "scriptgpt.terminal", "title": "ScriptGPT: Open Terminal" },
       { "command": "scriptgpt.background", "title": "ScriptGPT: Run Task in Background" },
       { "command": "scriptgpt.jobs", "title": "ScriptGPT: Refresh Background Jobs" },
-      { "command": "scriptgpt.manage", "title": "ScriptGPT: Manage Permissions" }
+      { "command": "scriptgpt.chats", "title": "ScriptGPT: Refresh Chats" },
+      { "command": "scriptgpt.manage", "title": "ScriptGPT: Manage Permissions" },
+      { "command": "scriptgpt.selectModel", "title": "ScriptGPT: Select Model" },
+      { "command": "scriptgpt.voice", "title": "ScriptGPT: Voice Chat" },
+      { "command": "scriptgpt.plugins", "title": "ScriptGPT: Manage Plugins" },
+      { "command": "scriptgpt.companion", "title": "ScriptGPT: Open Companion" },
+      { "command": "scriptgpt.lofi", "title": "ScriptGPT: Play Lofi Music" },
+      { "command": "scriptgpt.openDesktop", "title": "ScriptGPT: Open Desktop App" },
+      { "command": "scriptgpt.update", "title": "ScriptGPT: Update" }
     ],
     "menus": {
       "view/title": [
@@ -64,6 +89,11 @@
         {
           "command": "scriptgpt.background",
           "when": "view == scriptgpt.jobsView",
+          "group": "navigation"
+        },
+        {
+          "command": "scriptgpt.chats",
+          "when": "view == scriptgpt.chatsView",
           "group": "navigation"
         }
       ]
@@ -85,6 +115,11 @@
           "type": "string",
           "default": "",
           "description": "Working directory for ScriptGPT tasks. Empty uses the first workspace folder."
+        },
+        "scriptgpt.model": {
+          "type": "string",
+          "default": "",
+          "description": "Ollama model to pass with --model. Empty uses ScriptGPT's saved model. Use 'ScriptGPT: Select Model' to pick one."
         }
       }
     }
