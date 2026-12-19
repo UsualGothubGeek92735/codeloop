@@ -25,6 +25,16 @@ public static class ToolSetup
             registry.Add(tool);
         foreach (var tool in SerialTools.Build())
             registry.Add(tool);
+        foreach (var tool in Plugins.LoadEnabled())
+        {
+            if (registry.Get(tool.Name) is not null)
+            {
+                Console.Error.WriteLine(
+                    $"Skipping plugin tool '{tool.Name}': a built-in tool with that name exists.");
+                continue;
+            }
+            registry.Add(tool);
+        }
         return registry;
     }
 }

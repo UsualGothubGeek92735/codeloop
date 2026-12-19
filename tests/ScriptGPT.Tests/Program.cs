@@ -464,9 +464,46 @@ var tests = new List<(string Name, Action Body)>
         Assert(code.Contains("#6b7280"), "comment colour");
         Assert(GtkDesktopHost.HighlightCode("x < y", "csharp").Contains("&lt;"), "escaped");
     }),
-    ("lofi generator writes a valid wav", () =>
+    ("plugins discover, run and toggle", () =>
     {
-        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
+        if (OperatingSystem.IsWindows())
+            return;
+        var directory = Path.Combine(Path.GetTempPath(), "scriptgpt-plugins-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("SCRIPTGPT_CONFIG_DIR");
+        Environment.SetEnvironmentVariable("SCRIPTGPT_CONFIG_DIR", directory);
+        try
+        {
+            var pluginDirectory = Path.Combine(directory, "plugins", "hello");
+            Directory.CreateDirectory(pluginDirectory);
+            File.WriteAllText(Path.Combine(pluginDirectory, "plugin.json"), """
+            {
+              "name": "hello",
+              "description": "Test plugin",
+              "tools": [
+                { "name": "hello_echo", "description": "Echo input", "command": ["/bin/sh", "run.sh"], "dangerous": false, "timeoutSeconds": 10 }
+              ]
+            }
+            """);
+            File.WriteAllText(Path.Combine(pluginDirectory, "run.sh"), "cat\n");
+            Assert(Plugins.Discover().Count == 1, "plugin discovered");
+            Assert(Plugins.SetEnabled("hello", true), "plugin enabled");
+            Assert(ConfigStore.Load().EnabledPlugins.Contains("hello"), "enabled list saved");
+            var tool = Plugins.LoadEnabled().Single();
+            var output = tool.Run(new ToolArgs(Json(new { name = "Ada" })));
+            Assert(output.Contains("\"name\":\"Ada\""), "args reached the plugin");
+            Assert(Plugins.SetEnabled("hello", false), "plugin disabled");
+            Assert(!ConfigStore.Load().EnabledPlugins.Contains("hello"), "enabled list updated");
+            Assert(!Plugins.LoadEnabled().Any(), "no plugin tools when disabled");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SCRIPTGPT_CONFIG_DIR", previous);
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }),
+    ("lofi generator writes a valid wav", () =>
+    {        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
         try
         {
             LofiMusic.Generate(path, 2);

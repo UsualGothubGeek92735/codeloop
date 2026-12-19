@@ -300,7 +300,8 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "userName": "there",
   "voiceName": "",
   "voiceListenCommand": "",
-  "voiceSpeakCommand": ""
+  "voiceSpeakCommand": "",
+  "enabledPlugins": []
 }
 ```
 
@@ -342,6 +343,24 @@ a button to launch ScriptGPT.
 Every tool call is appended to `audit.jsonl` (next to the config) with its timestamp, the
 decision (`Allow`, `Confirmed`, `AutoApproved`, `Declined`, `Deny`) and a result preview.
 Use `scriptgpt audit [count]` or the companion app to inspect it.
+
+## Plugins
+
+Drop-in tools live in `~/.config/scriptgpt/plugins/<name>/plugin.json`. Each tool declares a
+command; the agent's arguments arrive as JSON on **stdin**, and **stdout** is returned as the
+tool result. `commandLinux`, `commandMacos` and `commandWindows` can override the default
+command per platform.
+
+```bash
+scriptgpt plugins                  # list installed plugins and their tools
+scriptgpt plugins enable hello
+scriptgpt plugins disable hello
+```
+
+A complete cross-platform example is in `examples/plugins/hello` (see
+`examples/plugins/README.md`). Enabled plugin tools join the agent's tool set; tools marked
+`"dangerous": true` (the default) still require approval. Only enable plugins you trust -
+they run with your user permissions.
 
 ## Background jobs
 

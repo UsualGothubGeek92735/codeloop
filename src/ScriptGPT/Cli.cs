@@ -14,6 +14,7 @@ Usage:
   scriptgpt bg "<task>"             run a task in the background (keeps running after exit)
   scriptgpt jobs [id]               list background jobs or show one
   scriptgpt lofi [seconds]          play generated lofi music (default 60s)
+  scriptgpt plugins [enable|disable <name>]  list or toggle plugins
   scriptgpt voice                   voice chat (say the wake word to start a new chat)
   scriptgpt voice-debug             show microphone and speech tool status
   scriptgpt voice-setup             install microphone and speech tools for this OS
@@ -75,7 +76,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "lofi" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "lofi" or "plugins" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -281,6 +282,28 @@ Prompt commands (type them as a task):
                     Console.CancelKeyPress -= handler;
                 }
                 ui.Info("Lofi music stopped.");
+                return 0;
+            }
+            case "plugins":
+            {
+                var subcommand = taskParts.FirstOrDefault()?.ToLowerInvariant();
+                if (subcommand is "enable" or "disable")
+                {
+                    var name = taskParts.Skip(1).FirstOrDefault();
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        ui.Error("Usage: scriptgpt plugins enable|disable <name>");
+                        return 2;
+                    }
+                    if (!Plugins.SetEnabled(name, subcommand == "enable"))
+                    {
+                        ui.Error($"Plugin not found: {name}");
+                        return 1;
+                    }
+                    ui.Success($"Plugin '{name}' {(subcommand == "enable" ? "enabled" : "disabled")}.");
+                    return 0;
+                }
+                ui.Panel("Plugins", Plugins.FormatList());
                 return 0;
             }
             case "voice":

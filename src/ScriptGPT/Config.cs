@@ -19,6 +19,7 @@ public sealed class Config
     public string VoiceName { get; set; } = "";
     public string VoiceListenCommand { get; set; } = "";
     public string VoiceSpeakCommand { get; set; } = "";
+    public List<string> EnabledPlugins { get; set; } = new();
     public int? NumCtx { get; set; }
 }
 

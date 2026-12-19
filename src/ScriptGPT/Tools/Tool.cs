@@ -18,6 +18,8 @@ public readonly struct ToolArgs
             ? value
             : null;
 
+    public string RawJson => _root.GetRawText();
+
     public string RequireString(string name)
     {
         var value = Get(name);
