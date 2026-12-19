@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace ScriptGPT;
@@ -19,6 +20,9 @@ public static class GtkDesktopHost
     private delegate void WidgetCallback(IntPtr widget, IntPtr data);
     private delegate int IdleCallback(IntPtr data);
     private delegate int TimeoutCallback(IntPtr data);
+
+    private static readonly TimeoutCallback OnUpdatePoll = _ => PollUpdateStatus();
+    private static int _updatePolls;
 
     private static readonly TimeoutCallback OnDump = _ =>
     {
@@ -1123,6 +1127,91 @@ public static class GtkDesktopHost
 
     // ---------------------------------------------------------------- preflight
 
+    private static bool StartBackgroundUpdater()
+    {
+        try
+        {
+            var installation = Installation.Current();
+            var script = Path.Combine(installation.InstallDir, "updater.py");
+            var python = Exec.FindOnPath("python3");
+            if (python is null || !File.Exists(script))
+                return false;
+
+            var status = Path.Combine(ConfigStore.ConfigDir, "updater-status.json");
+            try
+            {
+                if (File.Exists(status))
+                    File.Delete(status);
+            }
+            catch (IOException)
+            {
+                // Continue; the poll ignores an unreadable status.
+            }
+
+            var command =
+                $"nohup {ShellQuote(python)} {ShellQuote(script)} " +
+                $"--current-version {ShellQuote(Updater.CurrentVersion().ToString(3))} " +
+                $"--install-dir {ShellQuote(installation.InstallDir)} --silent >/dev/null 2>&1 &";
+            var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, CreateNoWindow = true };
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(command);
+            Process.Start(psi);
+            _updatePolls = 0;
+            g_timeout_add(3000, Fp(OnUpdatePoll), IntPtr.Zero);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static int PollUpdateStatus()
+    {
+        if (++_updatePolls > 400)
+            return 0;
+        try
+        {
+            var path = Path.Combine(ConfigStore.ConfigDir, "updater-status.json");
+            if (!File.Exists(path))
+                return 1;
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.TryGetProperty("status", out var status) &&
+                status.GetString() == "installed")
+            {
+                File.Delete(path);
+                RestartApplication();
+                return 0;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            // The updater may still be writing the file; retry.
+        }
+        return 1;
+    }
+
+    private static void RestartApplication()
+    {
+        try
+        {
+            if (Environment.ProcessPath is { } executable)
+            {
+                var psi = new ProcessStartInfo(executable) { UseShellExecute = false };
+                psi.ArgumentList.Add("--desktop");
+                Process.Start(psi);
+            }
+        }
+        catch
+        {
+            // The window still closes; the user can relaunch.
+        }
+        gtk_main_quit();
+    }
+
+    private static string ShellQuote(string value) =>
+        "'" + value.Replace("'", "'\\''") + "'";
+
     private static void Preflight()
     {
         _ = Task.Run(() =>
@@ -1177,11 +1266,21 @@ public static class GtkDesktopHost
 
             if (!_config.AutoUpdate)
                 return;
+            if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && StartBackgroundUpdater())
+                return;
             try
             {
                 var update = Updater.CheckAndInstall(progress: message =>
                     Post(() => AddActivity("review", Escape(message))));
-                if (update.Installed || update.UpdateAvailable)
+                if (update.Installed)
+                {
+                    if (OperatingSystem.IsWindows())
+                        Post(() => AddActivity("review", Escape(update.Message)));
+                    else
+                        Post(RestartApplication);
+                    return;
+                }
+                if (update.UpdateAvailable)
                     Post(() => AddActivity("review", Escape(update.Message)));
             }
             catch (Exception ex)

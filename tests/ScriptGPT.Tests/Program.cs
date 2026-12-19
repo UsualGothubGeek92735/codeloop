@@ -364,6 +364,7 @@ var tests = new List<(string Name, Action Body)>
     {
         var names = typeof(DesktopHost).Assembly.GetManifestResourceNames();
         Assert(names.Contains("ScriptGPT.wwwroot.index.html"), "desktop UI embedded");
+        Assert(names.Contains("ScriptGPT.updater.py"), "updater script embedded");
     }),
     ("agent includes chat history", () =>
     {

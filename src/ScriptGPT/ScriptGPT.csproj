@@ -18,6 +18,7 @@
   <ItemGroup>
     <EmbeddedResource Include="wwwroot/index.html" LogicalName="ScriptGPT.wwwroot.index.html" />
     <EmbeddedResource Include="Resources/glass-aurora.png" LogicalName="ScriptGPT.glass-aurora.png" />
+    <EmbeddedResource Include="../../scripts/updater.py" LogicalName="ScriptGPT.updater.py" />
     <EmbeddedResource Include="Resources/scriptgpt.vsix" LogicalName="ScriptGPT.scriptgpt.vsix" Condition="Exists('Resources/scriptgpt.vsix')" />
   </ItemGroup>
 

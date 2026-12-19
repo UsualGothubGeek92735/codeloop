@@ -160,10 +160,39 @@ StartupNotify=true
         report.Add($"Menu entry: {DesktopEntryPath}");
         report.Add($"Desktop shortcut: {DesktopShortcutPath}");
 
+        InstallUpdaterScript(report);
         TryRun("gio", "set", DesktopShortcutPath, "metadata::trusted", "true");
         TryRun("update-desktop-database", ApplicationsDir);
         var iconThemeDir = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(IconPath)!))!;
         TryRun("gtk-update-icon-cache", "-f", "-t", iconThemeDir);
+    }
+
+    private void InstallUpdaterScript(List<string> report)
+    {
+        try
+        {
+            var assembly = typeof(Installation).Assembly;
+            using var resource = assembly.GetManifestResourceStream("ScriptGPT.updater.py");
+            if (resource is null)
+                return;
+            Directory.CreateDirectory(InstallDir);
+            var path = Path.Combine(InstallDir, "updater.py");
+            using (var file = File.Create(path))
+                resource.CopyTo(file);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(
+                    path,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            }
+            report.Add($"Updater: {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Add("Updater: could not be installed");
+        }
     }
 
     private void RepairWindows(List<string> report)
