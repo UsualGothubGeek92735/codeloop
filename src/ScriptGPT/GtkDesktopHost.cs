@@ -1109,6 +1109,20 @@ public static class GtkDesktopHost
             {
                 Post(() => AddChat("error", "Model check failed: " + Escape(ex.Message)));
             }
+
+            if (!_config.AutoUpdate)
+                return;
+            try
+            {
+                var update = Updater.CheckAndInstall(progress: message =>
+                    Post(() => AddActivity("review", Escape(message))));
+                if (update.Installed || update.UpdateAvailable)
+                    Post(() => AddActivity("review", Escape(update.Message)));
+            }
+            catch (Exception ex)
+            {
+                Post(() => AddActivity("review", "Update check failed: " + Escape(ex.Message)));
+            }
         });
     }
 

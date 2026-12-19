@@ -295,6 +295,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "browserHeadless": true,
   "openEditorOnWrite": true,
   "liquidGlass": true,
+  "autoUpdate": true,
   "voiceEnabled": true,
   "wakeWord": "ScriptGPT",
   "userName": "there",
@@ -496,6 +497,14 @@ ASP.NET Core framework included in .NET.
 
 The VS Code extension lives in `vscode-extension/` and is packaged with
 `npx @vscode/vsce package --no-dependencies`.
+
+## Updates
+
+ScriptGPT checks the latest GitHub release when it starts and installs the newest build for
+your platform automatically (set `"autoUpdate": false` in `config.json` to turn this off).
+On Linux and macOS the running executable is replaced safely and takes effect on the next
+start; on Windows the update installs and restarts ScriptGPT after it exits. You can also run
+`scriptgpt update` manually, or use **Manage app → Update** in the desktop app.
 
 ## Versioning
 

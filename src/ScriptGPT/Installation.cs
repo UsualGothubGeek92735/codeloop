@@ -242,13 +242,19 @@ call "{{LauncherPath}}" --desktop %*
 
     public string Update()
     {
+        var update = Updater.CheckAndInstall(progress: Console.WriteLine);
+        if (update.Installed)
+            return update.Message + Environment.NewLine + Environment.NewLine + Repair();
+        if (update.Checked && !update.UpdateAvailable)
+            return update.Message;
+
         var repo = FindSourceRepo();
         if (repo is null)
         {
-            var latest = LatestReleaseTag();
-            return latest is null
-                ? "No source repository found and GitHub could not be reached. Download the latest release from https://github.com/UsualGothubGeek92735/scriptgpt/releases"
-                : $"No source repository found. The latest release is {latest}: https://github.com/UsualGothubGeek92735/scriptgpt/releases/latest";
+            if (!update.Checked)
+                return update.Message;
+            return update.Message + Environment.NewLine +
+                   "No source repository found. Download from https://github.com/UsualGothubGeek92735/scriptgpt/releases";
         }
 
         var git = Exec.FindOnPath("git");

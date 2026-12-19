@@ -520,6 +520,15 @@ var tests = new List<(string Name, Action Body)>
                 File.Delete(path);
         }
     }),
+    ("updater version and asset selection", () =>
+    {
+        Assert(Updater.ParseVersion("v1.2.3") == new Version(1, 2, 3), "version parsed");
+        Assert(Updater.IsNewer("v1.0.5", new Version(1, 0, 4)), "newer detected");
+        Assert(!Updater.IsNewer("v1.0.4", new Version(1, 0, 4)), "equal is not newer");
+        Assert(Updater.AssetNameFor("linux", "arm64") == "scriptgpt-linux-arm64", "linux arm64 asset");
+        Assert(Updater.AssetNameFor("windows", "x64") == "scriptgpt-windows-x86_64.exe", "windows asset");
+        Assert(Updater.AssetNameFor("macos", "arm64") == "scriptgpt-macos-arm64", "macos asset");
+    }),
     ("installation repair, idempotency and delete", () =>
     {
         var root = Path.Combine(Path.GetTempPath(), "scriptgpt-install-" + Guid.NewGuid().ToString("N"));
