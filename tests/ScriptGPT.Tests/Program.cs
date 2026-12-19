@@ -505,6 +505,26 @@ var tests = new List<(string Name, Action Body)>
                 Directory.Delete(directory, recursive: true);
         }
     }),
+    ("sound cues generate valid wav files", () =>
+    {
+        foreach (var cue in new[] { SoundCue.User, SoundCue.Assistant })
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cue-" + cue + "-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                SoundEffects.Generate(path, cue);
+                var bytes = File.ReadAllBytes(path);
+                Assert(bytes.Length > 44, $"{cue} has data");
+                Assert(System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF", "riff header");
+                Assert(bytes.Skip(44).Any(value => value != 0), $"{cue} is not silent");
+            }
+            finally
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+    }),
     ("lofi generator writes a valid wav", () =>
     {        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
         try

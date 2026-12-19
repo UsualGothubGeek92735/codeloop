@@ -158,7 +158,6 @@ public static class LofiMusic
             writer.Write((short)(value * short.MaxValue));
         }
     }
-
     private static Process? Launch(string file)
     {
         var log = Path.Combine(ConfigStore.ConfigDir, "lofi.log");

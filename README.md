@@ -296,6 +296,7 @@ Hosts can also be given directly: `alice@192.168.1.50:2222`.
   "openEditorOnWrite": true,
   "liquidGlass": true,
   "autoUpdate": true,
+  "soundEffects": true,
   "voiceEnabled": true,
   "wakeWord": "ScriptGPT",
   "userName": "there",

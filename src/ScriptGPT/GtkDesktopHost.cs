@@ -672,6 +672,7 @@ public static class GtkDesktopHost
         var history = BuildHistory();
         Persist("user", text);
         AddBubble("user", Escape(text), alignEnd: true);
+        SoundEffects.Play(SoundCue.User, _config);
         RebuildChatList();
 
         var cancellation = new CancellationTokenSource();
@@ -690,6 +691,7 @@ public static class GtkDesktopHost
                 {
                     Persist("assistant", answer);
                     AddChat("assistant", MarkdownToPango(answer));
+                    SoundEffects.Play(SoundCue.Assistant, _config);
                     RebuildChatList();
                 });
             }
@@ -1017,6 +1019,7 @@ public static class GtkDesktopHost
                             {
                                 Persist("assistant", answer);
                                 AddChat("assistant", MarkdownToPango(answer));
+                                SoundEffects.Play(SoundCue.Assistant, _config);
                                 RebuildChatList();
                             });
                             return answer;
