@@ -585,6 +585,48 @@ var tests = new List<(string Name, Action Body)>
         }
         Assert(signatures.Count == SoundEffects.TypingProfileNames.Count, "each style is different");
     }),
+    ("ssh tools copy files (manual)", () =>
+    {
+        if (Environment.GetEnvironmentVariable("SCRIPTGPT_SSH_TEST") != "1")
+            return;
+        var directory = Path.Combine(Path.GetTempPath(), "scriptgpt-ssh-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var tools = SshTools.Build(directory).ToDictionary(tool => tool.Name);
+            var exec = tools["ssh_exec"].Run(new ToolArgs(Json(new
+            {
+                host = "localhost",
+                command = "echo SSH-OK",
+            })));
+            Assert(exec.Contains("SSH-OK"), "ssh command ran");
+
+            var local = Path.Combine(directory, "send.txt");
+            File.WriteAllText(local, "hello over ssh");
+            var remote = Path.Combine(directory, "remote.txt");
+            tools["ssh_send_file"].Run(new ToolArgs(Json(new
+            {
+                host = "localhost",
+                local_path = local,
+                remote_path = remote,
+            })));
+            Assert(File.Exists(remote), "file uploaded");
+            Assert(File.ReadAllText(remote) == "hello over ssh", "uploaded content");
+
+            var back = Path.Combine(directory, "back.txt");
+            tools["ssh_download_file"].Run(new ToolArgs(Json(new
+            {
+                host = "localhost",
+                remote_path = remote,
+                local_path = back,
+            })));
+            Assert(File.ReadAllText(back) == "hello over ssh", "downloaded content");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }),
     ("lofi generator writes a valid wav", () =>
     {        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
         try
