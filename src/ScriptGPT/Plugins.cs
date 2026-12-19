@@ -42,6 +42,13 @@ public static class Plugins
 
     public static string PluginsDir => Path.Combine(ConfigStore.ConfigDir, "plugins");
 
+    /// <summary>Creates the shared plugin folder if it does not exist.</summary>
+    public static string EnsureDirectory()
+    {
+        Directory.CreateDirectory(PluginsDir);
+        return PluginsDir;
+    }
+
     public static IReadOnlyList<DiscoveredPlugin> Discover()
     {
         var plugins = new List<DiscoveredPlugin>();

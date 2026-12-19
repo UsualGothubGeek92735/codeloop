@@ -357,8 +357,8 @@ scriptgpt plugins enable hello
 scriptgpt plugins disable hello
 ```
 
-A complete cross-platform example is in `examples/plugins/hello` (see
-`examples/plugins/README.md`). Enabled plugin tools join the agent's tool set; tools marked
+A complete cross-platform example is in `plugins/hello` (see
+`plugins/README.md`). Enabled plugin tools join the agent's tool set; tools marked
 `"dangerous": true` (the default) still require approval. Only enable plugins you trust -
 they run with your user permissions.
 

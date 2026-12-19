@@ -473,6 +473,7 @@ var tests = new List<(string Name, Action Body)>
         Environment.SetEnvironmentVariable("SCRIPTGPT_CONFIG_DIR", directory);
         try
         {
+            Assert(Directory.Exists(Plugins.EnsureDirectory()), "plugin directory created");
             var pluginDirectory = Path.Combine(directory, "plugins", "hello");
             Directory.CreateDirectory(pluginDirectory);
             File.WriteAllText(Path.Combine(pluginDirectory, "plugin.json"), """

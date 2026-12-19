@@ -40,7 +40,7 @@ arguments.
 
 ```bash
 mkdir -p ~/.config/scriptgpt/plugins
-cp -r examples/plugins/hello ~/.config/scriptgpt/plugins/
+cp -r plugins/hello ~/.config/scriptgpt/plugins/
 scriptgpt plugins
 scriptgpt plugins enable hello
 ```

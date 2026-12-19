@@ -15,6 +15,7 @@ Usage:
   scriptgpt jobs [id]               list background jobs or show one
   scriptgpt lofi [seconds]          play generated lofi music (default 60s)
   scriptgpt plugins [enable|disable <name>]  list or toggle plugins
+  scriptgpt plugins dir            show/create the plugin folder
   scriptgpt voice                   voice chat (say the wake word to start a new chat)
   scriptgpt voice-debug             show microphone and speech tool status
   scriptgpt voice-setup             install microphone and speech tools for this OS
@@ -219,6 +220,7 @@ Prompt commands (type them as a task):
             case "manage":
                 return Manage(ui);
             case "install":
+                Plugins.EnsureDirectory();
                 ui.Info(Installation.Current().Repair());
                 EditorIntegration.EnsureExtension(ui, force: false);
                 return 0;
@@ -287,6 +289,11 @@ Prompt commands (type them as a task):
             case "plugins":
             {
                 var subcommand = taskParts.FirstOrDefault()?.ToLowerInvariant();
+                if (subcommand == "dir")
+                {
+                    ui.Info(Plugins.EnsureDirectory());
+                    return 0;
+                }
                 if (subcommand is "enable" or "disable")
                 {
                     var name = taskParts.Skip(1).FirstOrDefault();
