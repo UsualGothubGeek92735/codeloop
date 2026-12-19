@@ -179,6 +179,19 @@ public sealed class PermissionPolicy
             return PermissionResult.Deny($"{name} is not on the allowed tools list");
 
         var category = CategoryOf(name);
+        var commandText = args.ValueKind == JsonValueKind.Object &&
+                          args.TryGetProperty("command", out var commandValue)
+            ? commandValue.GetString() ?? ""
+            : "";
+        if (name is "run_shell" or "ssh_exec" &&
+            NetworkGuard.CommandReason(commandText) is { } networkReason)
+            return PermissionResult.Deny("network safety guard: the command would " + networkReason);
+        if (name == "screen_type" &&
+            args.ValueKind == JsonValueKind.Object &&
+            args.TryGetProperty("text", out var typedText) &&
+            NetworkGuard.CommandReason(typedText.GetString() ?? "") is { } typedReason)
+            return PermissionResult.Deny("network safety guard: the typed text would " + typedReason);
+
         if (Permissions.OfflineMode)
         {
             if (category is "web" or "browser")
@@ -204,10 +217,7 @@ public sealed class PermissionPolicy
 
         if (name is "run_shell" or "ssh_exec")
         {
-            var command = args.ValueKind == JsonValueKind.Object &&
-                          args.TryGetProperty("command", out var commandElement)
-                ? commandElement.GetString() ?? ""
-                : "";
+            var command = commandText;
             if (!Permissions.AllowAdmin && CommandRisk.RequiresAdmin(command))
                 return PermissionResult.Deny("No Admin mode blocks commands that require elevated rights");
             foreach (var pattern in Permissions.DeniedCommandPatterns)
@@ -240,6 +250,8 @@ public sealed class PermissionPolicy
         foreach (var path in LocalPathArgs(name, args))
         {
             var canonical = Canonical(path);
+            if (NetworkGuard.PathReason(canonical) is { } networkPath)
+                return PermissionResult.Deny("network safety guard: " + networkPath);
             if (Permissions.DeniedPaths.Any(rule => PathMatches(canonical, rule)))
                 return PermissionResult.Deny($"path is blocked by policy: {path}");
             if (Permissions.AllowedPaths.Count > 0 &&

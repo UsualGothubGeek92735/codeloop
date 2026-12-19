@@ -293,6 +293,40 @@ var tests = new List<(string Name, Action Body)>
         var shell = ShellTools.Build(Path.GetTempPath()).First();
         Assert(policy.Evaluate(shell, Json(new { command = "echo hi" })).Decision == PermissionDecision.Allow, "local shell still works");
     }),
+    ("network safety guard blocks mutations", () =>
+    {
+        foreach (var command in new[]
+                 {
+                     "ip link set eth0 down",
+                     "nmcli connection down wifi",
+                     "sudo iptables -F",
+                     "netplan apply",
+                     "netsh interface ip reset",
+                     "systemctl restart NetworkManager",
+                 })
+            Assert(NetworkGuard.CommandReason(command) is not null, command + " blocked");
+        Assert(NetworkGuard.CommandReason("ip addr show") is null, "read-only ip is allowed");
+        Assert(NetworkGuard.CommandReason("echo hello") is null, "normal command is allowed");
+        Assert(NetworkGuard.PathReason("/etc/netplan/01.yaml") is not null, "netplan path protected");
+        Assert(NetworkGuard.PathReason("/tmp/x.txt") is null, "normal path allowed");
+    }),
+    ("permissions cannot bypass the network guard", () =>
+    {
+        var permissions = new Permissions { AutoApproveDangerous = true };
+        permissions.DeniedPaths.Clear();
+        permissions.AllowedPaths.Add("/");
+        var policy = new PermissionPolicy(permissions, Path.GetTempPath());
+        var shell = ShellTools.Build(Path.GetTempPath()).First();
+        Assert(
+            policy.Evaluate(shell, Json(new { command = "sudo ip link set eth0 down" })).Decision
+            == PermissionDecision.Deny,
+            "network command denied");
+        var write = FileTools.Build(Path.GetTempPath()).First(tool => tool.Name == "write_file");
+        Assert(
+            policy.Evaluate(write, Json(new { path = "/etc/resolv.conf", content = "x" })).Decision
+            == PermissionDecision.Deny,
+            "network config denied");
+    }),
     ("audit log writes and reads entries", () =>
     {
         var path = Path.Combine(Path.GetTempPath(), "scriptgpt-audit-" + Guid.NewGuid().ToString("N") + ".jsonl");
