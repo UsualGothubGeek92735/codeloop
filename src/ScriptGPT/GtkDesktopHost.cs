@@ -92,6 +92,17 @@ public static class GtkDesktopHost
     };
     private delegate int KeyCallback(IntPtr widget, IntPtr eventKey, IntPtr data);
     private static readonly KeyCallback OnKeyPress = HandleKeyPress;
+    private static readonly KeyCallback OnFocusIn = (_, _, _) =>
+    {
+        _windowFocused = true;
+        gtk_window_set_urgency_hint(_window, 0);
+        return 0;
+    };
+    private static readonly KeyCallback OnFocusOut = (_, _, _) =>
+    {
+        _windowFocused = false;
+        return 0;
+    };
     private static readonly KeyCallback OnEntryKey = (widget, eventKey, data) =>
     {
         var key = Marshal.PtrToStructure<GdkEventKey>(eventKey);
@@ -105,7 +116,9 @@ public static class GtkDesktopHost
         if (!_typingActive)
             return 0;
         _typingFrame++;
-        gtk_label_set_markup(_typingLabel, TypingMarkup(_typingFrame, _typingSeed));
+        gtk_label_set_markup(
+            _typingLabel,
+            AiCursor.Markup(TypingMarkup(_typingFrame, _typingSeed)));
         return 1;
     };
 
@@ -138,6 +151,7 @@ public static class GtkDesktopHost
     private static string? _glassBackdrop;
     private static bool _assumeYes;
     private static bool _busy;
+    private static bool _windowFocused = true;
     private static CancellationTokenSource? _voiceCancellation;
     private static IntPtr _liveLabel;
     private static IntPtr _typingLabel;
@@ -187,7 +201,6 @@ public static class GtkDesktopHost
             gtk_widget_hide(_spinner);
             gtk_widget_hide(_activityScroll);
             gtk_widget_hide(_voicePanel);
-            gtk_widget_hide(_typingButton);
             gtk_widget_grab_focus(_entry);
             if (Environment.GetEnvironmentVariable("SCRIPTGPT_GTK_DUMP") == "1")
                 g_timeout_add(1500, Fp(OnDump), IntPtr.Zero);
@@ -213,6 +226,8 @@ public static class GtkDesktopHost
         gtk_window_set_position(_window, 1);
         g_signal_connect_data(_window, "destroy", Fp(OnDestroy), IntPtr.Zero, IntPtr.Zero, 0);
         g_signal_connect_data(_window, "key-press-event", Fp(OnKeyPress), IntPtr.Zero, IntPtr.Zero, 0);
+        g_signal_connect_data(_window, "focus-in-event", Fp(OnFocusIn), IntPtr.Zero, IntPtr.Zero, 0);
+        g_signal_connect_data(_window, "focus-out-event", Fp(OnFocusOut), IntPtr.Zero, IntPtr.Zero, 0);
         ApplyCss(_config.LiquidGlass);
 
         var root = gtk_box_new(0, 0);
@@ -325,18 +340,6 @@ public static class GtkDesktopHost
         gtk_box_pack_start(main, _activityScroll, false, false, 0);
         gtk_widget_hide(_activityScroll);
 
-        var typingRow = gtk_box_new(0, 0);
-        gtk_widget_set_halign(typingRow, 1);
-        gtk_widget_set_margin_start(typingRow, 32);
-        _typingButton = gtk_button_new();
-        AddClass(_typingButton, "typing-toggle");
-        _typingLabel = Label("<span foreground=\"#8e8e93\">●●●</span>", "typing-dots", selectable: false);
-        gtk_container_add(_typingButton, _typingLabel);
-        g_signal_connect_data(_typingButton, "clicked", Fp(OnToggleActivity), IntPtr.Zero, IntPtr.Zero, 0);
-        gtk_widget_set_sensitive(_typingButton, 0);
-        gtk_box_pack_start(typingRow, _typingButton, false, false, 0);
-        gtk_box_pack_start(main, typingRow, false, false, 0);
-
         var composer = gtk_box_new(0, 8);
         AddClass(composer, "composer");
         _entry = gtk_entry_new();
@@ -391,6 +394,8 @@ public static class GtkDesktopHost
 
     private static void NewChat()
     {
+        if (_busy)
+            return;
         PruneEmptyChat();
         if (_searchEntry != IntPtr.Zero)
         {
@@ -409,6 +414,8 @@ public static class GtkDesktopHost
 
     private static void SelectChat(int index)
     {
+        if (_busy)
+            return;
         if (index < 0 || index >= _visibleChats.Count)
             return;
         var target = _visibleChats[index];
@@ -512,6 +519,14 @@ public static class GtkDesktopHost
         foreach (var widget in ChatWidgets)
             gtk_widget_destroy(widget);
         ChatWidgets.Clear();
+        if (_typingTimer != 0)
+        {
+            g_source_remove(_typingTimer);
+            _typingTimer = 0;
+        }
+        _typingActive = false;
+        _typingButton = IntPtr.Zero;
+        _typingLabel = IntPtr.Zero;
         foreach (var widget in ActivityWidgets)
             gtk_widget_destroy(widget);
         ActivityWidgets.Clear();
@@ -701,6 +716,7 @@ public static class GtkDesktopHost
                     Persist("assistant", answer);
                     AddChat("assistant", MarkdownToPango(answer));
                     SoundEffects.Play(SoundCue.Assistant, _config);
+                    NotifyReply();
                     RebuildChatList();
                 });
             }
@@ -718,6 +734,7 @@ public static class GtkDesktopHost
                 {
                     Persist("error", ex.Message);
                     AddChat("error", "✖ " + Escape(ex.Message));
+                    NotifyReply();
                 });
             }
             finally
@@ -774,6 +791,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_chatBox, label, false, false, 0);
         gtk_widget_show(label);
         ChatWidgets.Add(label);
+        BringTypingToEnd();
         ScrollToBottom();
     }
 
@@ -797,6 +815,7 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_chatBox, row, false, true, 0);
         gtk_widget_show_all(row);
         ChatWidgets.Add(row);
+        BringTypingToEnd();
         ScrollToBottom();
     }
 
@@ -818,8 +837,17 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_activityBox, expander, false, false, 0);
         gtk_widget_show_all(expander);
         ActivityWidgets.Add(expander);
-        gtk_widget_show(_typingButton);
-        gtk_widget_set_sensitive(_typingButton, 1);
+        if (_typingButton != IntPtr.Zero)
+        {
+            gtk_widget_show(_typingButton);
+            gtk_widget_set_sensitive(_typingButton, 1);
+        }
+    }
+
+    private static void BringTypingToEnd()
+    {
+        if (_typingButton != IntPtr.Zero)
+            gtk_box_reorder_child(_chatBox, _typingButton, -1);
     }
 
     private static void ScrollToBottom()
@@ -920,6 +948,27 @@ public static class GtkDesktopHost
                     gtk_main_quit();
             });
         });
+    }
+
+    private static void NotifyReply()
+    {
+        if (_windowFocused)
+            return;
+        try
+        {
+            gtk_window_set_urgency_hint(_window, 1);
+            if (Exec.FindOnPath("notify-send") is { } notify)
+                Exec.Capture(notify, new[] { "ScriptGPT", "Your reply is ready." }, timeoutMs: 5000);
+            else if (OperatingSystem.IsMacOS() && Exec.FindOnPath("osascript") is { } osascript)
+                Exec.Capture(
+                    osascript,
+                    new[] { "-e", "display notification \"Your reply is ready.\" with title \"ScriptGPT\"" },
+                    timeoutMs: 5000);
+        }
+        catch
+        {
+            // Notifications are best effort.
+        }
     }
 
     private static void ExportChat()
@@ -1029,6 +1078,7 @@ public static class GtkDesktopHost
                                 Persist("assistant", answer);
                                 AddChat("assistant", MarkdownToPango(answer));
                                 SoundEffects.Play(SoundCue.Assistant, _config);
+                                NotifyReply();
                                 RebuildChatList();
                             });
                             return answer;
@@ -1282,9 +1332,9 @@ public static class GtkDesktopHost
         _typingActive = true;
         _typingFrame = 0;
         _typingSeed = Random.Shared.Next();
-        gtk_label_set_markup(_typingLabel, TypingMarkup(0, _typingSeed));
-        gtk_widget_show(_typingButton);
-        gtk_widget_set_sensitive(_typingButton, 1);
+        EnsureTypingWidget();
+        gtk_label_set_markup(_typingLabel, AiCursor.Markup(TypingMarkup(0, _typingSeed)));
+        gtk_widget_show_all(_typingButton);
         if (_typingTimer == 0)
             _typingTimer = g_timeout_add(80, Fp(OnTypingTick), IntPtr.Zero);
     }
@@ -1297,17 +1347,28 @@ public static class GtkDesktopHost
             g_source_remove(_typingTimer);
             _typingTimer = 0;
         }
-        if (_typingLabel != IntPtr.Zero)
-            gtk_label_set_markup(_typingLabel, "<span foreground=\"#8e8e93\">●●●</span>");
-        if (ActivityWidgets.Count == 0)
-        {
-            gtk_widget_hide(_typingButton);
-        }
-        else
-        {
-            gtk_widget_show(_typingButton);
-            gtk_widget_set_sensitive(_typingButton, 1);
-        }
+        if (_typingButton == IntPtr.Zero)
+            return;
+        gtk_widget_destroy(_typingButton);
+        ChatWidgets.Remove(_typingButton);
+        _typingButton = IntPtr.Zero;
+        _typingLabel = IntPtr.Zero;
+    }
+
+    private static void EnsureTypingWidget()
+    {
+        if (_typingButton != IntPtr.Zero)
+            return;
+        _typingButton = gtk_button_new();
+        AddClass(_typingButton, "typing-toggle");
+        _typingLabel = Label("", "typing-dots", selectable: false);
+        gtk_container_add(_typingButton, _typingLabel);
+        g_signal_connect_data(_typingButton, "clicked", Fp(OnToggleActivity), IntPtr.Zero, IntPtr.Zero, 0);
+        gtk_widget_set_halign(_typingButton, 1);
+        gtk_box_pack_start(_chatBox, _typingButton, false, true, 0);
+        gtk_widget_show_all(_typingButton);
+        ChatWidgets.Add(_typingButton);
+        ScrollToBottom();
     }
 
     private static void ToggleActivity()
@@ -1339,8 +1400,11 @@ public static class GtkDesktopHost
         gtk_box_pack_start(_activityBox, label, false, false, 0);
         gtk_widget_show(label);
         ActivityWidgets.Add(label);
-        gtk_widget_show(_typingButton);
-        gtk_widget_set_sensitive(_typingButton, 1);
+        if (_typingButton != IntPtr.Zero)
+        {
+            gtk_widget_show(_typingButton);
+            gtk_widget_set_sensitive(_typingButton, 1);
+        }
     }
 
     /// <summary>Smooth per-dot alpha pulse; the seed randomizes the pattern.</summary>
@@ -2073,12 +2137,14 @@ entry { background-color: #0f1217; border: 1px solid #404b59; box-shadow: none; 
     [DllImport(Gtk)] private static extern void gtk_window_set_icon_name(IntPtr window, string name);
     [DllImport(Gtk)] private static extern void gtk_window_set_position(IntPtr window, int position);
     [DllImport(Gtk)] private static extern void gtk_window_maximize(IntPtr window);
+    [DllImport(Gtk)] private static extern void gtk_window_set_urgency_hint(IntPtr window, int setting);
     [DllImport(Gtk)] private static extern void gtk_window_set_modal(IntPtr window, int modal);
     [DllImport(Gtk)] private static extern void gtk_window_set_transient_for(IntPtr window, IntPtr parent);
 
     [DllImport(Gtk)] private static extern IntPtr gtk_box_new(int orientation, int spacing);
     [DllImport(Gtk)] private static extern void gtk_box_pack_start(IntPtr box, IntPtr child, bool expand, bool fill, uint padding);
     [DllImport(Gtk)] private static extern void gtk_box_pack_end(IntPtr box, IntPtr child, bool expand, bool fill, uint padding);
+    [DllImport(Gtk)] private static extern void gtk_box_reorder_child(IntPtr box, IntPtr child, int position);
     [DllImport(Gtk)] private static extern IntPtr gtk_separator_new(int orientation);
     [DllImport(Gtk)] private static extern void gtk_container_add(IntPtr container, IntPtr widget);
 

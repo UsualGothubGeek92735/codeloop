@@ -27,11 +27,11 @@ public static class SoundEffects
     public static readonly IReadOnlyDictionary<string, TypingProfile> TypingProfiles =
         new Dictionary<string, TypingProfile>(StringComparer.OrdinalIgnoreCase)
         {
-            ["clicky"] = new("clicky", 0.045, 1900, 0.20, 120, 0.18),
-            ["clacky"] = new("clacky", 0.060, 1200, 0.45, 90, 0.20),
-            ["thocky"] = new("thocky", 0.090, 320, 0.25, 55, 0.26),
-            ["creamy"] = new("creamy", 0.070, 700, 0.12, 70, 0.16),
-            ["poppy"] = new("poppy", 0.040, 2400, 0.30, 140, 0.20),
+            ["clicky"] = new("clicky", 0.045, 1900, 0.20, 120, 0.30),
+            ["clacky"] = new("clacky", 0.060, 1200, 0.45, 90, 0.32),
+            ["thocky"] = new("thocky", 0.090, 320, 0.25, 55, 0.40),
+            ["creamy"] = new("creamy", 0.070, 700, 0.12, 70, 0.26),
+            ["poppy"] = new("poppy", 0.040, 2400, 0.30, 140, 0.32),
         };
 
     public static IReadOnlyList<string> TypingProfileNames =>
@@ -63,7 +63,7 @@ public static class SoundEffects
         try
         {
             _typingPlayer?.Dispose();
-            _typingPlayer = Launch(EnsureSound(SoundCue.Typing, config.TypingSound));
+            _typingPlayer = Launch(EnsureSound(SoundCue.Typing, config.TypingSound), preferLowLatency: true);
         }
         catch
         {
@@ -162,7 +162,7 @@ public static class SoundEffects
         }
     }
 
-    private static Process? Launch(string path)
+    private static Process? Launch(string path, bool preferLowLatency = false)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -179,7 +179,9 @@ public static class SoundEffects
 
         var quoted = "'" + path.Replace("'", "'\\''") + "'";
         string? command = null;
-        if (Exec.FindOnPath("ffplay") is not null)
+        if (preferLowLatency && Exec.FindOnPath("aplay") is not null)
+            command = $"aplay -q {quoted}";
+        else if (Exec.FindOnPath("ffplay") is not null)
             command = $"ffplay -nodisp -autoexit -loglevel quiet {quoted}";
         else if (Exec.FindOnPath("afplay") is not null)
             command = $"afplay {quoted}";
