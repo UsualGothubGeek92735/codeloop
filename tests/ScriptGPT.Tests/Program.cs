@@ -453,6 +453,40 @@ var tests = new List<(string Name, Action Body)>
         Assert(markdown.Contains("## ScriptGPT"), "assistant heading");
         Assert(markdown.Contains("hello"), "content");
     }),
+    ("vtt transcript parsing", () =>
+    {
+        const string vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello <b>world</b>\n\n00:00:02.000 --> 00:00:03.000\nHello <b>world</b>\n\n00:00:03.000 --> 00:00:04.000\nSecond &amp; line\n";
+        var text = MediaTools.VttToText(vtt);
+        Assert(text.Contains("Hello world"), "caption text");
+        Assert(text.Contains("Second & line"), "html decoded");
+        Assert(text.Split("Hello world").Length - 1 == 1, "duplicate removed");
+    }),
+    ("tic-tac-toe game flow", () =>
+    {
+        var tools = GameTools.Build().ToDictionary(tool => tool.Name);
+        var start = tools["game_start"].Run(new ToolArgs(Json(new { game = "tic-tac-toe" })));
+        Assert(start.Contains("X moves first"), "game started");
+        var moves = new[]
+        {
+            new { move = "1", player = "X" },
+            new { move = "4", player = "O" },
+            new { move = "2", player = "X" },
+            new { move = "5", player = "O" },
+            new { move = "3", player = "X" },
+        };
+        var result = "";
+        foreach (var move in moves)
+            result = tools["game_move"].Run(new ToolArgs(Json(move)));
+        Assert(result.Contains("X wins"), "X wins");
+    }),
+    ("2048 game flow", () =>
+    {
+        var tools = GameTools.Build().ToDictionary(tool => tool.Name);
+        var start = tools["game_start"].Run(new ToolArgs(Json(new { game = "2048" })));
+        Assert(start.Contains("Score:"), "game started");
+        var result = tools["game_move"].Run(new ToolArgs(Json(new { move = "left" })));
+        Assert(result.Contains("Score:"), "board returned after the move");
+    }),
     ("context token estimate", () =>
     {
         var messages = new[]

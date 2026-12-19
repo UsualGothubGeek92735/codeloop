@@ -241,6 +241,8 @@ agent engine as the terminal app.
 | `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_wait`, `browser_screenshot`, `browser_close` | Drive a browser |
 | `serial_list`, `serial_send` | Talk to hardware over serial |
 | `screen_info`, `screen_move`, `screen_click`, `screen_type`, `screen_key` | Inspect and control the desktop pointer/keyboard (X11) |
+| `youtube_watch` | Read a YouTube video's metadata and English transcript |
+| `game_start`, `game_move` | Play tic-tac-toe or 2048 with the agent |
 
 ## SSH setup
 
@@ -364,6 +366,16 @@ A complete cross-platform example is in `plugins/hello` (see
 `plugins/README.md`). Enabled plugin tools join the agent's tool set; tools marked
 `"dangerous": true` (the default) still require approval. Only enable plugins you trust -
 they run with your user permissions.
+
+## YouTube and games
+
+`scriptgpt youtube <url or search>` (or the agent's `youtube_watch` tool) returns a video's
+title, channel, duration, description and English transcript, so the AI can "watch" it by
+reading. It needs `yt-dlp` on `PATH` or in `~/.local/share/scriptgpt/tools/yt-dlp`; the agent
+can then use `browser_open` to show the video.
+
+The agent can also play games with you: `game_start` supports **tic-tac-toe** and **2048**,
+and `game_move` applies moves. Just ask "start a game of tic-tac-toe".
 
 ## Background jobs
 
