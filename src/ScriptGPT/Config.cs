@@ -16,6 +16,7 @@ public sealed class Config
     public bool LiquidGlass { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
     public bool SoundEffects { get; set; } = true;
+    public string TypingSound { get; set; } = "clicky";
     public string UserName { get; set; } = "there";
     public string WakeWord { get; set; } = "ScriptGPT";
     public string VoiceName { get; set; } = "";

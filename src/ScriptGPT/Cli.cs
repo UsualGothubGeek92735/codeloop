@@ -17,6 +17,7 @@ Usage:
   scriptgpt plugins [enable|disable <name>]  list or toggle plugins
   scriptgpt plugins dir            show/create the plugin folder
   scriptgpt update                 check for and install the newest release
+  scriptgpt sound-preview [typing <style>|assistant|user]  play a UI sound
   scriptgpt voice                   voice chat (say the wake word to start a new chat)
   scriptgpt voice-debug             show microphone and speech tool status
   scriptgpt voice-setup             install microphone and speech tools for this OS
@@ -78,7 +79,7 @@ Prompt commands (type them as a task):
 
         var argv = args.ToList();
         string? command = null;
-        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "lofi" or "plugins" or "update" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
+        if (argv.Count > 0 && argv[0] is "setup" or "doctor" or "models" or "ssh-setup" or "ssh-status" or "browser-install" or "web-debug" or "permissions" or "audit" or "manage" or "launch" or "bg" or "jobs" or "lofi" or "plugins" or "update" or "sound-preview" or "worker" or "install-extension" or "install" or "uninstall" or "voice" or "voice-debug" or "voice-setup" or "voices" or "voice-preview")
         {
             command = argv[0];
             argv.RemoveAt(0);
@@ -322,6 +323,33 @@ Prompt commands (type them as a task):
                 else
                     ui.Info(result.Message);
                 return result.Checked ? 0 : 1;
+            }
+            case "sound-preview":
+            {
+                var kind = taskParts.FirstOrDefault()?.ToLowerInvariant() ?? "user";
+                var originalEffects = config.SoundEffects;
+                var originalTyping = config.TypingSound;
+                config.SoundEffects = true;
+                try
+                {
+                    if (kind == "typing")
+                    {
+                        config.TypingSound = taskParts.Skip(1).FirstOrDefault() ?? config.TypingSound;
+                        SoundEffects.PlayTyping(config);
+                        Thread.Sleep(250);
+                    }
+                    else
+                    {
+                        SoundEffects.Play(kind == "assistant" ? SoundCue.Assistant : SoundCue.User, config);
+                        Thread.Sleep(650);
+                    }
+                }
+                finally
+                {
+                    config.SoundEffects = originalEffects;
+                    config.TypingSound = originalTyping;
+                }
+                return 0;
             }
             case "voice":
             {

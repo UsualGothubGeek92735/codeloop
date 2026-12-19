@@ -528,6 +528,29 @@ var tests = new List<(string Name, Action Body)>
             }
         }
     }),
+    ("typing sound styles are distinct", () =>
+    {
+        var signatures = new HashSet<string>();
+        foreach (var name in SoundEffects.TypingProfileNames)
+        {
+            var path = Path.Combine(
+                Path.GetTempPath(),
+                $"typing-{name}-{Guid.NewGuid():N}.wav");
+            try
+            {
+                SoundEffects.GenerateTyping(path, name);
+                var bytes = File.ReadAllBytes(path);
+                Assert(bytes.Length > 44, $"{name} has audio");
+                signatures.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+            }
+            finally
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+        Assert(signatures.Count == SoundEffects.TypingProfileNames.Count, "each style is different");
+    }),
     ("lofi generator writes a valid wav", () =>
     {        var path = Path.Combine(Path.GetTempPath(), "lofi-" + Guid.NewGuid().ToString("N") + ".wav");
         try

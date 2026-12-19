@@ -9,12 +9,33 @@ public enum SoundCue
     Typing,
 }
 
+public sealed record TypingProfile(
+    string Name,
+    double Duration,
+    double Frequency,
+    double Noise,
+    double Decay,
+    double Amplitude);
+
 /// <summary>Short generated UI sounds: a soft send blip and a mellow reply chime.</summary>
 public static class SoundEffects
 {
     private const int SampleRate = 22050;
     private static DateTime _lastTyping = DateTime.MinValue;
     private static Process? _typingPlayer;
+
+    public static readonly IReadOnlyDictionary<string, TypingProfile> TypingProfiles =
+        new Dictionary<string, TypingProfile>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["clicky"] = new("clicky", 0.045, 1900, 0.20, 120, 0.18),
+            ["clacky"] = new("clacky", 0.060, 1200, 0.45, 90, 0.20),
+            ["thocky"] = new("thocky", 0.090, 320, 0.25, 55, 0.26),
+            ["creamy"] = new("creamy", 0.070, 700, 0.12, 70, 0.16),
+            ["poppy"] = new("poppy", 0.040, 2400, 0.30, 140, 0.20),
+        };
+
+    public static IReadOnlyList<string> TypingProfileNames =>
+        TypingProfiles.Keys.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
 
     public static void Play(SoundCue cue, Config config)
     {
@@ -42,7 +63,7 @@ public static class SoundEffects
         try
         {
             _typingPlayer?.Dispose();
-            _typingPlayer = Launch(EnsureSound(SoundCue.Typing));
+            _typingPlayer = Launch(EnsureSound(SoundCue.Typing, config.TypingSound));
         }
         catch
         {
@@ -50,13 +71,21 @@ public static class SoundEffects
         }
     }
 
-    private static string EnsureSound(SoundCue cue)
+    private static string EnsureSound(SoundCue cue, string? variant = null)
     {
         var directory = Path.Combine(ConfigStore.ConfigDir, "sounds");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, cue.ToString().ToLowerInvariant() + ".wav");
+        var suffix = cue == SoundCue.Typing && !string.IsNullOrWhiteSpace(variant)
+            ? "-" + variant.ToLowerInvariant()
+            : "";
+        var path = Path.Combine(directory, cue.ToString().ToLowerInvariant() + suffix + ".wav");
         if (!File.Exists(path) || new FileInfo(path).Length < 100)
-            Generate(path, cue);
+        {
+            if (cue == SoundCue.Typing)
+                GenerateTyping(path, variant ?? "clicky");
+            else
+                Generate(path, cue);
+        }
         return path;
     }
 
@@ -64,17 +93,7 @@ public static class SoundEffects
     {
         if (cue == SoundCue.Typing)
         {
-            var click = new double[(int)(0.045 * SampleRate)];
-            var noise = new Random(7);
-            for (var index = 0; index < click.Length; index++)
-            {
-                var time = index / (double)SampleRate;
-                var envelope = Math.Exp(-time * 120);
-                click[index] =
-                    (Math.Sin(2 * Math.PI * 1900 * time) * 0.5 +
-                     (noise.NextDouble() * 2 - 1) * 0.2) * envelope * 0.18;
-            }
-            WavWriter.Write(path, click, SampleRate);
+            GenerateTyping(path, "clicky");
             return;
         }
 
@@ -103,6 +122,26 @@ public static class SoundEffects
         for (var index = 0; index < buffer.Length; index++)
             buffer[index] *= gain;
         WavWriter.Write(path, buffer, SampleRate);
+    }
+
+    public static void GenerateTyping(string path, string name)
+    {
+        var profile = TypingProfiles.TryGetValue(name, out var found)
+            ? found
+            : TypingProfiles["clicky"];
+        var samples = new double[(int)(profile.Duration * SampleRate)];
+        var noise = new Random(7);
+        for (var index = 0; index < samples.Length; index++)
+        {
+            var time = index / (double)SampleRate;
+            var envelope = Math.Exp(-time * profile.Decay);
+            var tone = Math.Sin(2 * Math.PI * profile.Frequency * time);
+            var texture = noise.NextDouble() * 2 - 1;
+            samples[index] =
+                (tone * (1 - profile.Noise) + texture * profile.Noise) *
+                envelope * profile.Amplitude;
+        }
+        WavWriter.Write(path, samples, SampleRate);
     }
 
     private static void AddChime(
