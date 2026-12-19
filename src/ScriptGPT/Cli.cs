@@ -318,7 +318,7 @@ Prompt commands (type them as a task):
             }
             case "update":
             {
-                var result = Updater.CheckAndInstall(progress: ui.Info);
+                var result = Updater.CheckAndInstall(progress: ui.Info, ignoreThrottle: true);
                 if (result.Installed || result.UpdateAvailable)
                     ui.Success(result.Message);
                 else

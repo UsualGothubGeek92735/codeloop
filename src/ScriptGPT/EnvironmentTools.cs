@@ -71,50 +71,17 @@ public static class EnvironmentTools
         ["curl"] = new("curl", "curl", Winget: "cURL.cURL"),
     };
 
+    private static readonly object ScanLock = new();
+    private static string? _cachedScan;
+    private static string _cachedScanWorkdir = "";
+    private static DateTime _cachedScanAt = DateTime.MinValue;
+    private static readonly TimeSpan ScanTtl = TimeSpan.FromMinutes(10);
+
     public static IEnumerable<Tool> Build(string workdir)
     {
         workdir = Path.GetFullPath(workdir);
 
-        string Scan(ToolArgs args)
-        {
-            var text = new StringBuilder();
-            text.AppendLine($"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
-            text.AppendLine($"CPU cores: {Environment.ProcessorCount}");
-            text.AppendLine($"Working directory: {workdir}");
-            text.AppendLine($"Shell: {Environment.GetEnvironmentVariable("SHELL") ?? Environment.GetEnvironmentVariable("COMSPEC") ?? "unknown"}");
-            text.AppendLine();
-            text.AppendLine("Development tools:");
-
-            foreach (var probe in Probes)
-            {
-                var path = Exec.FindOnPath(probe.Command);
-                if (path is null)
-                {
-                    text.AppendLine($"  {probe.Name}: NOT FOUND");
-                    continue;
-                }
-                var result = Exec.Capture(path, probe.VersionArgs, timeoutMs: 5000);
-                var version = FirstLine(result.Stdout + " " + result.Stderr);
-                if (version.Length == 0)
-                    version = result.Code == 0 ? "(installed)" : $"(exit {result.Code})";
-                if (version.Length > 120)
-                    version = version[..120] + "…";
-                text.AppendLine($"  {probe.Name}: {version}  [{path}]");
-            }
-
-            text.AppendLine();
-            text.AppendLine("Package managers:");
-            foreach (var manager in new[]
-                     {
-                         "apt-get", "dnf", "yum", "pacman", "zypper", "apk", "xbps-install", "emerge",
-                         "brew", "winget", "choco", "pip3", "npm",
-                     })
-            {
-                var path = Exec.FindOnPath(manager);
-                text.AppendLine($"  {manager}: {path ?? "NOT FOUND"}");
-            }
-            return text.ToString().TrimEnd();
-        }
+        string Scan(ToolArgs args) => ScanEnvironment(workdir);
 
         string Install(ToolArgs args)
         {
@@ -155,6 +122,70 @@ public static class EnvironmentTools
                 Install,
                 Dangerous: true),
         };
+    }
+
+    private static string ScanEnvironment(string workdir)
+    {
+        lock (ScanLock)
+        {
+            if (_cachedScan is not null &&
+                _cachedScanWorkdir == workdir &&
+                DateTime.UtcNow - _cachedScanAt < ScanTtl)
+                return _cachedScan;
+        }
+
+        var lines = new string[Probes.Length];
+        Parallel.For(
+            0,
+            Probes.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) },
+            index =>
+            {
+                var probe = Probes[index];
+                var path = Exec.FindOnPath(probe.Command);
+                if (path is null)
+                {
+                    lines[index] = $"  {probe.Name}: NOT FOUND";
+                    return;
+                }
+                var result = Exec.Capture(path, probe.VersionArgs, timeoutMs: 5000);
+                var version = FirstLine(result.Stdout + " " + result.Stderr);
+                if (version.Length == 0)
+                    version = result.Code == 0 ? "(installed)" : $"(exit {result.Code})";
+                if (version.Length > 120)
+                    version = version[..120] + "…";
+                lines[index] = $"  {probe.Name}: {version}  [{path}]";
+            });
+
+        var text = new StringBuilder();
+        text.AppendLine($"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
+        text.AppendLine($"CPU cores: {Environment.ProcessorCount}");
+        text.AppendLine($"Working directory: {workdir}");
+        text.AppendLine($"Shell: {Environment.GetEnvironmentVariable("SHELL") ?? Environment.GetEnvironmentVariable("COMSPEC") ?? "unknown"}");
+        text.AppendLine();
+        text.AppendLine("Development tools:");
+        foreach (var line in lines)
+            text.AppendLine(line);
+        text.AppendLine();
+        text.AppendLine("Package managers:");
+        foreach (var manager in new[]
+                 {
+                     "apt-get", "dnf", "yum", "pacman", "zypper", "apk", "xbps-install", "emerge",
+                     "brew", "winget", "choco", "pip3", "npm",
+                 })
+        {
+            var path = Exec.FindOnPath(manager);
+            text.AppendLine($"  {manager}: {path ?? "NOT FOUND"}");
+        }
+
+        var output = text.ToString().TrimEnd();
+        lock (ScanLock)
+        {
+            _cachedScan = output;
+            _cachedScanWorkdir = workdir;
+            _cachedScanAt = DateTime.UtcNow;
+        }
+        return output;
     }
 
     private static (int Code, string Stdout, string Stderr, string Used) InstallPackage(

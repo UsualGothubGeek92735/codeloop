@@ -148,6 +148,7 @@ public sealed class OllamaClient : ILlm
             ["model"] = Model,
             ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
             ["stream"] = stream,
+            ["keep_alive"] = "30m",
             ["options"] = options,
         };
     }

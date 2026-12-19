@@ -19,6 +19,7 @@ public sealed record ConfirmRequest(string Id, bool Approved);
 public sealed class DesktopSession
 {
     private int _busy;
+    private ToolRegistry? _registry;
 
     public Config Config { get; }
     public string Workdir { get; }
@@ -42,11 +43,11 @@ public sealed class DesktopSession
         if (!Bootstrap.ServerUp(Config.OllamaUrl))
             Bootstrap.EnsureServer(Config.OllamaUrl, new Ui());
         var llm = new OllamaClient(Config.Model, Config.OllamaUrl, Config.Temperature, Config.NumCtx);
-        var registry = ToolSetup.BuildRegistry(Workdir, Config.BrowserHeadless);
+        _registry ??= ToolSetup.BuildRegistry(Workdir, Config.BrowserHeadless);
         var policy = new PermissionPolicy(PermissionsStore.Load(), Workdir);
         return new Agent(
             llm,
-            registry,
+            _registry,
             ui,
             Config.MaxSteps,
             Config.MaxReviewRounds,

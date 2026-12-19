@@ -60,17 +60,32 @@ var tests = new List<(string Name, Action Body)>
     }),
     ("agent stops at the review limit", () =>
     {
+        var draft = new string('d', 450);
         var llm = new FakeLlm(new[]
         {
-            """{"final":"draft"}""",
-            """{"issues":["a"],"revised_draft":"draft a"}""",
-            """{"issues":["b"],"revised_draft":"draft b"}""",
+            "{\"final\":\"" + draft + "\"}",
+            "{\"issues\":[\"a\"],\"revised_draft\":\"" + draft + " a\"}",
+            "{\"issues\":[\"b\"],\"revised_draft\":\"" + draft + " b\"}",
             "final cleaned answer",
         });
         var agent = new Agent(llm, new ToolRegistry(), new FakeUi(), maxReviewRounds: 2);
         var result = agent.Run("task");
         Assert(result.StartsWith("final cleaned answer"), "final cleanup runs after the cap");
         Assert(result.Contains("self-review did not fully pass"), "unverified answer is labelled");
+    }),
+    ("simple replies skip self-review", () =>
+    {
+        var llm = new FakeLlm(new[] { """{"final":"Hello! How can I help?"}""" });
+        var agent = new Agent(llm, new ToolRegistry(), new FakeUi());
+        var result = agent.Run("hi");
+        Assert(result == "Hello! How can I help?", "answer returned");
+        Assert(llm.Calls.Count == 1, "no review call for a trivial reply");
+    }),
+    ("update check throttle", () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        Assert(!Updater.IsCheckDue(now.AddMinutes(-10), now, TimeSpan.FromHours(1)), "recent check is skipped");
+        Assert(Updater.IsCheckDue(now.AddHours(-2), now, TimeSpan.FromHours(1)), "old check runs");
     }),
     ("environment scan reports the OS", () =>
     {

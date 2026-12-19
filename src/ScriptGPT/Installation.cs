@@ -242,7 +242,7 @@ call "{{LauncherPath}}" --desktop %*
 
     public string Update()
     {
-        var update = Updater.CheckAndInstall(progress: Console.WriteLine);
+        var update = Updater.CheckAndInstall(progress: Console.WriteLine, ignoreThrottle: true);
         if (update.Installed)
             return update.Message + Environment.NewLine + Environment.NewLine + Repair();
         if (update.Checked && !update.UpdateAvailable)

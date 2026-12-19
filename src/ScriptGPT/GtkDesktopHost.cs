@@ -151,6 +151,7 @@ public static class GtkDesktopHost
     private static string? _glassBackdrop;
     private static bool _assumeYes;
     private static bool _busy;
+    private static DesktopSession? _session;
     private static bool _windowFocused = true;
     private static CancellationTokenSource? _voiceCancellation;
     private static IntPtr _liveLabel;
@@ -181,6 +182,7 @@ public static class GtkDesktopHost
             _config = config;
             _workdir = Path.GetFullPath(workdir);
             _assumeYes = assumeYes;
+            _session = new DesktopSession(_config, _workdir, _assumeYes);
             _glassBackdrop = config.LiquidGlass ? PrepareGlassBackdrop() : null;
 
             _chats = ChatStore.LoadAll().ToList();
@@ -703,7 +705,7 @@ public static class GtkDesktopHost
         _runCancellation = cancellation;
         SetBusy(true);
 
-        var session = new DesktopSession(_config, _workdir, _assumeYes);
+        var session = _session ?? new DesktopSession(_config, _workdir, _assumeYes);
         var ui = new GtkAgentUi();
         _ = Task.Run(() =>
         {
@@ -1069,7 +1071,7 @@ public static class GtkDesktopHost
                         Post(() => gtk_label_set_markup(_voiceLabel, "<b>Voice chat</b> · working…"));
                         try
                         {
-                            var session = new DesktopSession(_config, _workdir, _assumeYes);
+                            var session = _session ?? new DesktopSession(_config, _workdir, _assumeYes);
                             var agentUi = new GtkAgentUi();
                             var agent = session.CreateAgent(agentUi);
                             var answer = agent.Run(prompt, cancellation: token);
@@ -1462,6 +1464,8 @@ public static class GtkDesktopHost
             gtk_widget_show(_liveLabel);
             ChatWidgets.Add(_liveLabel);
         }
+        if (text.Length > 4000)
+            text = "…" + text[^4000..];
         gtk_label_set_markup(_liveLabel, MarkdownToPango(text) + " <span foreground=\"#5b6b84\">▍</span>");
         ScrollToBottom();
     }

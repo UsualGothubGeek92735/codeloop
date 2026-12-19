@@ -17,9 +17,28 @@ public static class Updater
     private const string Repo = "UsualGothubGeek92735/scriptgpt";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private static readonly HttpClient DownloadHttp = new() { Timeout = TimeSpan.FromMinutes(10) };
+    private static string StampPath => Path.Combine(ConfigStore.ConfigDir, "last-update-check");
 
-    public static UpdateResult CheckAndInstall(bool force = false, Action<string>? progress = null)
+    public static bool IsCheckDue(DateTimeOffset last, DateTimeOffset now, TimeSpan interval) =>
+        now - last >= interval;
+
+    public static UpdateResult CheckAndInstall(bool force = false, Action<string>? progress = null, bool ignoreThrottle = false)
     {
+        if (!ignoreThrottle)
+        {
+            var stamp = StampPath;
+            try
+            {
+                if (File.Exists(stamp) &&
+                    !IsCheckDue(File.GetLastWriteTimeUtc(stamp), DateTime.UtcNow, TimeSpan.FromHours(1)))
+                    return new UpdateResult(true, false, false, "Update check skipped (checked recently).");
+            }
+            catch (IOException)
+            {
+                // Check anyway.
+            }
+        }
+
         var current = CurrentVersion();
         string tag;
         var assets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -52,6 +71,16 @@ public static class Updater
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException)
         {
             return new UpdateResult(false, false, false, "Could not check for updates: " + ex.Message);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(ConfigStore.ConfigDir);
+            File.WriteAllText(StampPath, DateTimeOffset.UtcNow.ToString("o"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The stamp is only an optimization.
         }
 
         var latest = ParseVersion(tag);

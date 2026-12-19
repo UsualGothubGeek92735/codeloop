@@ -191,6 +191,8 @@ If there are no real issues, reply exactly:
                         "Actually do the work with the appropriate tool(s), verify the result, and then give the final answer."));
                     continue;
                 }
+                if (toolCalls == 0 && action.Final.Length < 400)
+                    return action.Final;
                 return Review(task, messages, action.Final, successfulTools, cancellation);
             }
 
