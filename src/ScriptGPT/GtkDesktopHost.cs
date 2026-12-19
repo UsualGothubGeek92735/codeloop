@@ -92,13 +92,20 @@ public static class GtkDesktopHost
     };
     private delegate int KeyCallback(IntPtr widget, IntPtr eventKey, IntPtr data);
     private static readonly KeyCallback OnKeyPress = HandleKeyPress;
+    private static readonly KeyCallback OnEntryKey = (widget, eventKey, data) =>
+    {
+        var key = Marshal.PtrToStructure<GdkEventKey>(eventKey);
+        if ((key.Keyval is >= 0x20 and <= 0x7E) || key.Keyval == 0xFF08)
+            SoundEffects.PlayTyping(_config);
+        return 0;
+    };
     private static readonly IdleCallback OnIdle = InvokeIdle;
     private static readonly TimeoutCallback OnTypingTick = _ =>
     {
         if (!_typingActive)
             return 0;
         _typingFrame++;
-        gtk_label_set_markup(_typingLabel, TypingMarkup(_typingFrame));
+        gtk_label_set_markup(_typingLabel, TypingMarkup(_typingFrame, _typingSeed));
         return 1;
     };
 
@@ -139,6 +146,7 @@ public static class GtkDesktopHost
     private static IntPtr _activityScroll;
     private static uint _typingTimer;
     private static int _typingFrame;
+    private static int _typingSeed;
     private static bool _typingActive;
     private static bool _activityVisible;
     private static IntPtr _contextLabel;
@@ -335,6 +343,7 @@ public static class GtkDesktopHost
         gtk_entry_set_placeholder_text(_entry, "Message ScriptGPT…");
         gtk_widget_set_margin_start(_entry, 28);
         g_signal_connect_data(_entry, "activate", Fp(OnSend), IntPtr.Zero, IntPtr.Zero, 0);
+        g_signal_connect_data(_entry, "key-press-event", Fp(OnEntryKey), IntPtr.Zero, IntPtr.Zero, 0);
         gtk_box_pack_start(composer, _entry, true, true, 0);
         _micButton = Button("🎤", OnVoice);
         AddClass(_micButton, "mic");
@@ -1272,7 +1281,8 @@ public static class GtkDesktopHost
     {
         _typingActive = true;
         _typingFrame = 0;
-        gtk_label_set_markup(_typingLabel, TypingMarkup(0));
+        _typingSeed = Random.Shared.Next();
+        gtk_label_set_markup(_typingLabel, TypingMarkup(0, _typingSeed));
         gtk_widget_show(_typingButton);
         gtk_widget_set_sensitive(_typingButton, 1);
         if (_typingTimer == 0)
@@ -1333,14 +1343,17 @@ public static class GtkDesktopHost
         gtk_widget_set_sensitive(_typingButton, 1);
     }
 
-    /// <summary>Smooth per-dot alpha pulse for the typing indicator.</summary>
-    public static string TypingMarkup(int frame)
+    /// <summary>Smooth per-dot alpha pulse; the seed randomizes the pattern.</summary>
+    public static string TypingMarkup(int frame, int seed = 0)
     {
-        var phase = frame * 0.42;
+        var random = new Random(seed);
+        var phase = frame * 0.32;
         var builder = new StringBuilder();
         for (var index = 0; index < 3; index++)
         {
-            var wave = 0.5 + 0.5 * Math.Sin(phase - index * 0.9);
+            var offset = random.NextDouble() * Math.PI * 2;
+            var speed = 0.65 + random.NextDouble() * 0.9;
+            var wave = 0.5 + 0.5 * Math.Sin(phase * speed + offset);
             var alpha = (int)(9000 + wave * 56535);
             if (index > 0)
                 builder.Append(' ');

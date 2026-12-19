@@ -405,13 +405,16 @@ var tests = new List<(string Name, Action Body)>
         Assert(attempts == 2, "tool retried");
         Assert(ui.Warnings.Any(w => w.Contains("last tool")), "repair was requested");
     }),
-    ("typing dots pulse smoothly", () =>
+    ("typing dots pulse smoothly and vary by seed", () =>
     {
-        var first = GtkDesktopHost.TypingMarkup(0);
-        var later = GtkDesktopHost.TypingMarkup(4);
+        var first = GtkDesktopHost.TypingMarkup(0, seed: 1);
+        var later = GtkDesktopHost.TypingMarkup(4, seed: 1);
+        var otherSeed = GtkDesktopHost.TypingMarkup(0, seed: 2);
         Assert(first.Count(character => character == '●') == 3, "three dots");
         Assert(first.Contains("alpha="), "alpha animation");
         Assert(first != later, "frames differ");
+        Assert(first != otherSeed, "seeds differ");
+        Assert(first == GtkDesktopHost.TypingMarkup(0, seed: 1), "deterministic per seed");
         Assert(!first.Contains("alpha=\"0\""), "dots never fully disappear");
     }),
     ("protocol extracts a partial final", () =>
@@ -507,7 +510,7 @@ var tests = new List<(string Name, Action Body)>
     }),
     ("sound cues generate valid wav files", () =>
     {
-        foreach (var cue in new[] { SoundCue.User, SoundCue.Assistant })
+        foreach (var cue in new[] { SoundCue.User, SoundCue.Assistant, SoundCue.Typing })
         {
             var path = Path.Combine(Path.GetTempPath(), "cue-" + cue + "-" + Guid.NewGuid().ToString("N") + ".wav");
             try

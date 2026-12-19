@@ -6,12 +6,15 @@ public enum SoundCue
 {
     User,
     Assistant,
+    Typing,
 }
 
 /// <summary>Short generated UI sounds: a soft send blip and a mellow reply chime.</summary>
 public static class SoundEffects
 {
     private const int SampleRate = 22050;
+    private static DateTime _lastTyping = DateTime.MinValue;
+    private static Process? _typingPlayer;
 
     public static void Play(SoundCue cue, Config config)
     {
@@ -19,12 +22,7 @@ public static class SoundEffects
             return;
         try
         {
-            var directory = Path.Combine(ConfigStore.ConfigDir, "sounds");
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, cue.ToString().ToLowerInvariant() + ".wav");
-            if (!File.Exists(path) || new FileInfo(path).Length < 100)
-                Generate(path, cue);
-            Launch(path);
+            Launch(EnsureSound(cue));
         }
         catch
         {
@@ -32,8 +30,54 @@ public static class SoundEffects
         }
     }
 
+    /// <summary>Soft key tick, throttled so fast typing never spawns a process storm.</summary>
+    public static void PlayTyping(Config config)
+    {
+        if (!config.SoundEffects)
+            return;
+        var now = DateTime.UtcNow;
+        if ((now - _lastTyping).TotalMilliseconds < 90 || _typingPlayer is { HasExited: false })
+            return;
+        _lastTyping = now;
+        try
+        {
+            _typingPlayer?.Dispose();
+            _typingPlayer = Launch(EnsureSound(SoundCue.Typing));
+        }
+        catch
+        {
+            // Ignore audio failures.
+        }
+    }
+
+    private static string EnsureSound(SoundCue cue)
+    {
+        var directory = Path.Combine(ConfigStore.ConfigDir, "sounds");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, cue.ToString().ToLowerInvariant() + ".wav");
+        if (!File.Exists(path) || new FileInfo(path).Length < 100)
+            Generate(path, cue);
+        return path;
+    }
+
     public static void Generate(string path, SoundCue cue)
     {
+        if (cue == SoundCue.Typing)
+        {
+            var click = new double[(int)(0.045 * SampleRate)];
+            var noise = new Random(7);
+            for (var index = 0; index < click.Length; index++)
+            {
+                var time = index / (double)SampleRate;
+                var envelope = Math.Exp(-time * 120);
+                click[index] =
+                    (Math.Sin(2 * Math.PI * 1900 * time) * 0.5 +
+                     (noise.NextDouble() * 2 - 1) * 0.2) * envelope * 0.18;
+            }
+            WavWriter.Write(path, click, SampleRate);
+            return;
+        }
+
         var duration = cue == SoundCue.User ? 0.12 : 0.5;
         var buffer = new double[(int)(duration * SampleRate)];
         if (cue == SoundCue.User)
@@ -79,20 +123,19 @@ public static class SoundEffects
         }
     }
 
-    private static void Launch(string path)
+    private static Process? Launch(string path)
     {
         if (OperatingSystem.IsWindows())
         {
             var powershell = Exec.FindOnPath("powershell");
             if (powershell is null)
-                return;
+                return null;
             var psi = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true };
             psi.ArgumentList.Add("-NoProfile");
             psi.ArgumentList.Add("-Command");
             psi.ArgumentList.Add(
                 "(New-Object System.Media.SoundPlayer '" + path.Replace("'", "''") + "').PlaySync()");
-            Process.Start(psi);
-            return;
+            return Process.Start(psi);
         }
 
         var quoted = "'" + path.Replace("'", "'\\''") + "'";
@@ -106,11 +149,11 @@ public static class SoundEffects
         else if (Exec.FindOnPath("aplay") is not null)
             command = $"aplay -q {quoted}";
         if (command is null)
-            return;
+            return null;
 
         var shell = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, CreateNoWindow = true };
         shell.ArgumentList.Add("-c");
         shell.ArgumentList.Add($"{command} >/dev/null 2>&1");
-        Process.Start(shell);
+        return Process.Start(shell);
     }
 }
